@@ -8,14 +8,17 @@ import (
 type EventType string
 
 const (
-	EventTaskCreated   EventType = "task.created"
-	EventTaskReady     EventType = "task.ready"
-	EventTaskFailed    EventType = "task.failed"
-	EventTaskRemoved   EventType = "task.removed"
-	EventRepoAdded     EventType = "repo.added"
-	EventStatusChanged EventType = "status.changed"
-	EventSessionOpened EventType = "session.opened"
-	EventLogGap        EventType = "log.gap"
+	EventTaskCreated      EventType = "task.created"
+	EventTaskReady        EventType = "task.ready"
+	EventTaskFailed       EventType = "task.failed"
+	EventTaskRemoved      EventType = "task.removed"
+	EventRepoAdded        EventType = "repo.added"
+	EventStatusChanged    EventType = "status.changed"
+	EventSessionOpened    EventType = "session.opened"
+	EventAgentActivity    EventType = "agent.activity"
+	EventMessageSent      EventType = "message.sent"
+	EventMessageDelivered EventType = "message.delivered"
+	EventLogGap           EventType = "log.gap"
 )
 
 const EventVersion = 1

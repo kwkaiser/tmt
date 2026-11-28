@@ -155,8 +155,14 @@ func (s *Store) SetPrompt(ctx context.Context, t tmt.Task, prompt string) error 
 func (s *Store) SetStatus(ctx context.Context, t tmt.Task, st tmt.TaskStatus) error {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "state=%s\n", st.State)
-	fmt.Fprintf(&b, "updated=%s\n", st.Updated.UTC().Format(time.RFC3339))
+	if !st.Updated.IsZero() {
+		fmt.Fprintf(&b, "updated=%s\n", st.Updated.UTC().Format(time.RFC3339))
+	}
 	fmt.Fprintf(&b, "message=%s\n", strings.Join(strings.Fields(st.Message), " "))
+	if st.Activity != "" {
+		fmt.Fprintf(&b, "activity=%s\n", st.Activity)
+		fmt.Fprintf(&b, "activity_at=%s\n", st.ActivityAt.UTC().Format(time.RFC3339))
+	}
 	return taskfiles.WriteAtomic(filepath.Join(t.Dir, statusFile), b.Bytes(), 0o644)
 }
 
@@ -184,9 +190,15 @@ func (s *Store) Status(ctx context.Context, t tmt.Task) (tmt.TaskStatus, bool, e
 			if ts, err := time.Parse(time.RFC3339, value); err == nil {
 				st.Updated = ts
 			}
+		case "activity":
+			st.Activity = tmt.Activity(value)
+		case "activity_at":
+			if ts, err := time.Parse(time.RFC3339, value); err == nil {
+				st.ActivityAt = ts
+			}
 		}
 	}
-	return st, st.State != "", nil
+	return st, st.State != "" || st.Activity != "", nil
 }
 
 func (s *Store) Remove(ctx context.Context, t tmt.Task) error {
