@@ -182,7 +182,7 @@ func (a *App) Wait(ctx context.Context, o WaitOptions) error {
 	if err != nil {
 		return err
 	}
-	if ok && want[string(st.State)] {
+	if ok && (want[string(st.State)] || want[string(st.Activity)]) {
 		return a.printCurrent(t, st)
 	}
 	if o.Timeout > 0 {
@@ -198,6 +198,10 @@ func (a *App) Wait(ctx context.Context, o WaitOptions) error {
 		switch e.Type {
 		case EventStatusChanged:
 			if s, _ := e.Data["state"].(string); want[s] {
+				return a.stopWith(e)
+			}
+		case EventAgentActivity:
+			if s, _ := e.Data["activity"].(string); want[s] {
 				return a.stopWith(e)
 			}
 		case EventTaskRemoved:
@@ -231,6 +235,9 @@ func (a *App) stopWith(e Event) error {
 
 func (a *App) printCurrent(t Task, st TaskStatus) error {
 	out := map[string]any{"topic": t.Topic, "state": st.State}
+	if st.Activity != "" {
+		out["activity"] = st.Activity
+	}
 	if st.Message != "" {
 		out["message"] = st.Message
 	}

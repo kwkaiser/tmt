@@ -960,3 +960,77 @@ func TestInboxPeekAndClaim(t *testing.T) {
 		t.Fatalf("claimed twice: %+v", got)
 	}
 }
+
+func TestHookPermissionPromptBlocksAndRestores(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	task := e.running(t)
+	e.hook(t, "UserPromptSubmit", `{}`)
+	e.hook(t, "Notification", `{"notification_type":"permission_prompt","message":"Claude needs your permission to use Bash"}`)
+	st := e.status(t, task)
+	if st.Activity != tmt.ActivityWaiting || st.State != tmt.StateBlocked || !st.Auto || st.Message != "awaiting permission" {
+		t.Fatalf("after permission prompt = %+v", st)
+	}
+	e.hook(t, "PostToolUse", `{"tool_name":"Bash"}`)
+	st = e.status(t, task)
+	if st.Activity != tmt.ActivityWorking || st.State != tmt.StateRunning || st.Auto {
+		t.Fatalf("after approval = %+v", st)
+	}
+
+	if err := e.app.SetAgentStatus(ctx, tmt.StatusOptions{Topic: "work-login", State: tmt.StateBlocked, Message: "need keys"}); err != nil {
+		t.Fatal(err)
+	}
+	e.hook(t, "UserPromptSubmit", `{}`)
+	if st := e.status(t, task); st.State != tmt.StateBlocked || st.Message != "need keys" {
+		t.Fatalf("declared blocked state was overridden: %+v", st)
+	}
+	e.hook(t, "PermissionRequest", `{"tool_name":"Bash"}`)
+	if st := e.status(t, task); st.State != tmt.StateBlocked || st.Message != "need keys" || st.Auto {
+		t.Fatalf("permission prompt replaced a declared block: %+v", st)
+	}
+}
+
+func TestPostToolUseDeliversMidTurnAndWaitingAgentsAreNotNudged(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.running(t)
+	e.mux.live["work-login"] = true
+	e.mux.windows = map[string]tmt.WindowID{"work-login/agent": "@1"}
+	e.mux.panes = map[tmt.WindowID][]tmt.Pane{"@1": {{ID: "%1"}}}
+	e.hook(t, "Notification", `{"notification_type":"permission_prompt"}`)
+	if err := e.app.Send(ctx, tmt.SendOptions{Topic: "work-login", Text: "use the staging db"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.mux.ran) != 0 {
+		t.Fatalf("nudged a waiting agent: %v", e.mux.ran)
+	}
+	out := e.hook(t, "PostToolUse", `{"tool_name":"Bash"}`)
+	if !strings.Contains(out, `"PostToolUse"`) || !strings.Contains(out, "use the staging db") {
+		t.Fatalf("PostToolUse output = %q", out)
+	}
+}
+
+func TestWaitOnActivity(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.running(t)
+	e.hook(t, "UserPromptSubmit", `{}`)
+	done := make(chan error, 1)
+	e.out.Reset()
+	go func() {
+		done <- e.app.Wait(ctx, tmt.WaitOptions{Topic: "work-login", Until: []string{"idle"}, Timeout: 5 * time.Second})
+	}()
+	time.Sleep(100 * time.Millisecond)
+	hooks := *e.app
+	hooks.Out = &bytes.Buffer{}
+	if err := hooks.Hook(ctx, "claude", "Stop", strings.NewReader(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("Wait = %v", err)
+	}
+	var ev tmt.Event
+	if err := json.Unmarshal(e.out.Bytes(), &ev); err != nil || ev.Type != tmt.EventAgentActivity || ev.Data["activity"] != "idle" {
+		t.Fatalf("Wait printed %q (%v)", e.out.String(), err)
+	}
+}

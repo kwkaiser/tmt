@@ -59,6 +59,8 @@ func (a *App) nudge(ctx context.Context, t Task) (bool, string) {
 	case ActivityIdle:
 	case ActivityWorking:
 		return false, "the agent is working and will get it when its turn ends"
+	case ActivityWaiting:
+		return false, "the agent is waiting on a prompt and will get it once it continues"
 	case ActivityExited:
 		return false, "the agent has exited and will get it when the session is reopened"
 	default:
