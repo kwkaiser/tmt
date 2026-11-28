@@ -46,6 +46,7 @@ type Activity string
 const (
 	ActivityWorking Activity = "working"
 	ActivityIdle    Activity = "idle"
+	ActivityWaiting Activity = "waiting"
 	ActivityExited  Activity = "exited"
 )
 
@@ -55,11 +56,13 @@ const (
 )
 
 type TaskStatus struct {
-	State      AgentState
-	Message    string
-	Updated    time.Time
-	Activity   Activity
-	ActivityAt time.Time
+	State          AgentState
+	Message        string
+	Updated        time.Time
+	Auto           bool
+	Activity       Activity
+	ActivityReason string
+	ActivityAt     time.Time
 }
 
 type Message struct {

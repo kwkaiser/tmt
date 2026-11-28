@@ -230,10 +230,10 @@ func newRootCmd(build factory) *cobra.Command {
 	root.AddCommand(eventsCmd)
 
 	var wait tmt.WaitOptions
-	waitCmd := sub("wait [-t topic] [--until state,...] [--timeout duration]", "block until a task reaches a state", 0, 0,
+	waitCmd := sub("wait [-t topic] [--until state,...] [--timeout duration]", "block until a task reaches a state or activity", 0, 0,
 		func(ctx context.Context, a app, _ []string) error { return a.Wait(ctx, wait) })
 	waitCmd.Flags().StringVarP(&wait.Topic, "topic", "t", "", "task topic")
-	waitCmd.Flags().StringSliceVar(&wait.Until, "until", nil, "states to wait for, or removed (default finished,blocked)")
+	waitCmd.Flags().StringSliceVar(&wait.Until, "until", nil, "states or activities to wait for, or removed (default finished,blocked)")
 	waitCmd.Flags().DurationVar(&wait.Timeout, "timeout", 0, "give up after this long and exit 124")
 	root.AddCommand(waitCmd)
 

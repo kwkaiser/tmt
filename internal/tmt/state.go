@@ -31,6 +31,7 @@ func (a *App) writeStatus(ctx context.Context, t Task, s AgentState, msg, source
 	}
 	next := prev
 	next.State, next.Message, next.Updated = s, msg, a.now()
+	next.Auto = false
 	if err := a.Tasks.SetStatus(ctx, t, next); err != nil {
 		return err
 	}

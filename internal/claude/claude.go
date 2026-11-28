@@ -42,6 +42,8 @@ const (
 var hooks = []agenthooks.Hook{
 	{Event: "SessionStart"},
 	{Event: "UserPromptSubmit"},
+	{Event: "PostToolUse"},
+	{Event: "Notification"},
 	{Event: "Stop"},
 	{Event: "SessionEnd"},
 }
