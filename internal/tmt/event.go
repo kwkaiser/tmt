@@ -15,6 +15,9 @@ const (
 	EventRepoAdded        EventType = "repo.added"
 	EventStatusChanged    EventType = "status.changed"
 	EventSessionOpened    EventType = "session.opened"
+	EventSessionClosed    EventType = "session.closed"
+	EventCommitsPushed    EventType = "commits.pushed"
+	EventPRChanged        EventType = "pr.changed"
 	EventAgentActivity    EventType = "agent.activity"
 	EventMessageSent      EventType = "message.sent"
 	EventMessageDelivered EventType = "message.delivered"
@@ -23,7 +26,10 @@ const (
 
 const EventVersion = 1
 
-const SourceCLI = "cli"
+const (
+	SourceCLI        = "cli"
+	SourceReconciler = "reconciler"
+)
 
 type Event struct {
 	V      int            `json:"v"`
