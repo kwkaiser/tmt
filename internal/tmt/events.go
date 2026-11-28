@@ -107,6 +107,8 @@ func (a *App) ShowEvents(ctx context.Context, o EventsOptions) error {
 		_, err := a.Events.Read(ctx, since, show)
 		return err
 	}
+	stop := a.startReconciler(ctx)
+	defer stop()
 	return a.Events.Follow(ctx, since, show)
 }
 
@@ -190,6 +192,8 @@ func (a *App) Wait(ctx context.Context, o WaitOptions) error {
 		ctx, cancel = context.WithTimeout(ctx, o.Timeout)
 		defer cancel()
 	}
+	stop := a.startReconciler(ctx)
+	defer stop()
 	var result error
 	err = a.Events.Follow(ctx, since, func(e Event) error {
 		if e.Topic != t.Topic {

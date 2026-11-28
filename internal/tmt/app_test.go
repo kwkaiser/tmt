@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1033,5 +1034,94 @@ func TestWaitOnActivity(t *testing.T) {
 	var ev tmt.Event
 	if err := json.Unmarshal(e.out.Bytes(), &ev); err != nil || ev.Type != tmt.EventAgentActivity || ev.Data["activity"] != "idle" {
 		t.Fatalf("Wait printed %q (%v)", e.out.String(), err)
+	}
+}
+
+func (e *env) eventsAfter(t *testing.T, since uint64) []tmt.Event {
+	t.Helper()
+	var got []tmt.Event
+	if _, err := e.events.Read(context.Background(), since, func(ev tmt.Event) error {
+		got = append(got, ev)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func summarize(events []tmt.Event) []string {
+	var out []string
+	for _, ev := range events {
+		s := string(ev.Type)
+		for _, k := range []string{"cause", "repo", "state", "prev", "commits", "first"} {
+			if v, ok := ev.Data[k]; ok {
+				s += fmt.Sprintf(" %s=%v", k, v)
+			}
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func TestReconcilerEmitsObservedChanges(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	forge := &fakeForge{states: map[string]tmt.PRState{}}
+	e.app.Forges = forge
+	now := fixedNow
+	e.app.Now = func() time.Time { return now }
+	if err := e.app.New(ctx, tmt.NewOptions{Base: e.base, Topic: "login", Detach: true}); err != nil {
+		t.Fatal(err)
+	}
+	task := e.task(t, "work-login")
+	repo := &fakeRepo{branch: "u/me/login-1", own: 2, heads: map[string]string{}}
+	e.addWorktree(t, task, "api", repo)
+
+	step := func() []string {
+		t.Helper()
+		last, err := e.events.Last(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.app.ReconcileOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(2 * time.Minute)
+		return summarize(e.eventsAfter(t, last))
+	}
+
+	if got := step(); len(got) != 0 {
+		t.Fatalf("baseline emitted %v", got)
+	}
+	e.mux.live["work-login"] = true
+	repo.heads["origin/u/me/login-1"] = "abc"
+	forge.states["u/me/login-1"] = tmt.PROpen
+	if got, want := step(), []string{"session.opened cause=external", "commits.pushed repo=api first=true"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("after push = %v\nwant %v", got, want)
+	}
+	e.mux.live["work-login"] = false
+	repo.heads["origin/u/me/login-1"] = "def"
+	forge.states["u/me/login-1"] = tmt.PRMerged
+	want := []string{"session.closed cause=vanished", "commits.pushed repo=api commits=2", "pr.changed repo=api state=MERGED prev=OPEN"}
+	if got := step(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("after merge = %v\nwant %v", got, want)
+	}
+	if got := step(); len(got) != 0 {
+		t.Fatalf("steady state emitted %v", got)
+	}
+
+	if err := e.app.Open(ctx, tmt.OpenOptions{Topic: "work-login", Detach: true}); err != nil {
+		t.Fatal(err)
+	}
+	e.mux.live["work-login"] = true
+	if got := step(); len(got) != 0 {
+		t.Fatalf("duplicated a session tmt already reported: %v", got)
+	}
+
+	if err := e.store.Remove(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := step(), []string{"task.removed cause=vanished"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("after removal = %v\nwant %v", got, want)
 	}
 }
