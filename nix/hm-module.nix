@@ -6,7 +6,9 @@ let
   agentType = lib.types.enum [ "claude" "codex" ];
   yaml = pkgs.formats.yaml { };
 
-  settings = lib.filterAttrs (_: v: v != null && v != { }) cfg.settings;
+  settings = lib.filterAttrs (_: v: v != null && v != { } && v != [ ]) (cfg.settings // {
+    hooks = map (lib.filterAttrs (_: v: v != null && v != { })) cfg.settings.hooks;
+  });
 
   stylixEnv =
     let
@@ -120,6 +122,35 @@ in
         default = { };
         example = { max_size = "64MiB"; max_age = "14d"; };
         description = "Event log retention: segment_size, max_size (0 disables the log) and max_age.";
+      };
+
+      hooks = lib.mkOption {
+        type = lib.types.listOf (lib.types.submodule {
+          options = {
+            on = lib.mkOption {
+              type = lib.types.either lib.types.str (lib.types.listOf lib.types.str);
+              description = "Event types to match; a trailing * matches a prefix.";
+            };
+            when = lib.mkOption {
+              type = lib.types.attrsOf (lib.types.either lib.types.str (lib.types.listOf lib.types.str));
+              default = { };
+              description = "Event fields that must equal one of the given values.";
+            };
+            run = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+              description = "Shell command run detached with the event JSON on stdin.";
+            };
+            notify = lib.mkOption {
+              type = lib.types.bool;
+              default = false;
+              description = "Show a notification through the multiplexer.";
+            };
+          };
+        });
+        default = [ ];
+        example = [{ on = "status.changed"; when.state = [ "finished" "blocked" ]; notify = true; }];
+        description = "Commands run when matching task events are recorded.";
       };
     };
   };

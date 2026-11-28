@@ -56,6 +56,7 @@ type App struct {
 	Env    EnvTrust
 	Shell  DevShell
 	Events EventLog
+	Hooks  EventHooks
 	Out    io.Writer
 	Err    io.Writer
 	Now    func() time.Time
