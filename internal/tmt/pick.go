@@ -10,7 +10,7 @@ import (
 )
 
 func (a *App) previewArgs(args ...string) []string {
-	return append([]string{a.Config.Self, "_preview"}, args...)
+	return append([]string{a.Config.Self, "__preview"}, args...)
 }
 
 func (a *App) header(pairs ...string) string {
