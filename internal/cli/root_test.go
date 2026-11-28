@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -42,6 +43,13 @@ func (f *fakeApp) ShowEvents(_ context.Context, o tmt.EventsOptions) error {
 	return f.record("ShowEvents", o)
 }
 func (f *fakeApp) Wait(_ context.Context, o tmt.WaitOptions) error { return f.record("Wait", o) }
+func (f *fakeApp) Send(_ context.Context, o tmt.SendOptions) error { return f.record("Send", o) }
+func (f *fakeApp) ShowInbox(_ context.Context, o tmt.InboxOptions) error {
+	return f.record("ShowInbox", o)
+}
+func (f *fakeApp) Hook(_ context.Context, agent, event string, _ io.Reader) error {
+	return f.record("Hook", agent, event)
+}
 func (f *fakeApp) Fresh(_ context.Context, query string) error     { return f.record("Fresh", query) }
 func (f *fakeApp) Done(_ context.Context, o tmt.DoneOptions) error { return f.record("Done", o) }
 func (f *fakeApp) Close(_ context.Context, yes bool) error         { return f.record("Close", yes) }

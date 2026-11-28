@@ -100,6 +100,13 @@ func (m *fakeMux) SelectPane(_ context.Context, id tmt.PaneID) error {
 
 type fakeAgent struct {
 	written []tmt.Task
+	hooked  []string
+}
+
+func (f *fakeAgent) Name() string { return "fake" }
+func (f *fakeAgent) WriteHooks(_ context.Context, t tmt.Task, self string) error {
+	f.hooked = append(f.hooked, t.Topic+":"+self)
+	return nil
 }
 
 func (f *fakeAgent) Command(_, promptFile string) string {
@@ -259,6 +266,10 @@ func newEnv(t *testing.T) *env {
 	return e
 }
 
+func agentEnv(task tmt.Task) string {
+	return "export TMT_TASK='" + task.Topic + "' TMT_DIR='" + task.Dir + "' && "
+}
+
 func (e *env) task(t *testing.T, topic string) tmt.Task {
 	t.Helper()
 	task, err := e.store.ByTopic(context.Background(), topic)
@@ -335,7 +346,7 @@ func TestFillPassesPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	task := e.task(t, "work-login")
-	if want := "agent <" + filepath.Join(task.Dir, tmt.PromptFile); cmd != want {
+	if want := agentEnv(task) + "agent <" + filepath.Join(task.Dir, tmt.PromptFile); cmd != want {
 		t.Fatalf("Fill = %q; want %q", cmd, want)
 	}
 	if n := len(e.agent.written); n == 0 || e.agent.written[n-1].Prompt != "go" {
@@ -353,7 +364,7 @@ func TestFillWithoutPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd, err := e.app.Fill(ctx, "work-login", nil)
-	if err != nil || cmd != "agent" {
+	if err != nil || cmd != agentEnv(e.task(t, "work-login"))+"agent" {
 		t.Fatalf("Fill = %q, %v; want agent", cmd, err)
 	}
 }
@@ -381,7 +392,7 @@ func TestOpenWithPrompt(t *testing.T) {
 	if task.Prompt != "next" {
 		t.Fatalf("Prompt = %q; want next", task.Prompt)
 	}
-	if len(e.mux.ensured) != 1 || e.mux.ensured[0].Command != "agent <"+filepath.Join(task.Dir, tmt.PromptFile) {
+	if len(e.mux.ensured) != 1 || e.mux.ensured[0].Command != agentEnv(task)+"agent <"+filepath.Join(task.Dir, tmt.PromptFile) {
 		t.Fatalf("ensured = %+v", e.mux.ensured)
 	}
 	if len(e.mux.attached) != 0 {
@@ -402,7 +413,7 @@ func TestOpenWithoutPromptIgnoresStoredPrompt(t *testing.T) {
 	if err := e.app.Open(ctx, tmt.OpenOptions{Topic: "work-login", Detach: true}); err != nil {
 		t.Fatal(err)
 	}
-	if len(e.mux.ensured) != 1 || e.mux.ensured[0].Command != "agent" {
+	if len(e.mux.ensured) != 1 || e.mux.ensured[0].Command != agentEnv(e.task(t, "work-login"))+"agent" {
 		t.Fatalf("ensured = %+v", e.mux.ensured)
 	}
 }
@@ -757,5 +768,195 @@ func TestWait(t *testing.T) {
 	var ev tmt.Event
 	if err := json.Unmarshal(e.out.Bytes(), &ev); err != nil || ev.Type != tmt.EventStatusChanged || ev.Data["state"] != "blocked" {
 		t.Fatalf("Wait printed %q (%v)", e.out.String(), err)
+	}
+}
+
+func (e *env) hook(t *testing.T, event, input string) string {
+	t.Helper()
+	e.out.Reset()
+	if err := e.app.Hook(context.Background(), "claude", event, strings.NewReader(input)); err != nil {
+		t.Fatal(err)
+	}
+	return e.out.String()
+}
+
+func (e *env) running(t *testing.T) tmt.Task {
+	t.Helper()
+	ctx := context.Background()
+	if err := e.app.New(ctx, tmt.NewOptions{Base: e.base, Topic: "login", Detach: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.app.Fill(ctx, "work-login", nil); err != nil {
+		t.Fatal(err)
+	}
+	task := e.task(t, "work-login")
+	e.environ[tmt.EnvDir] = task.Dir
+	return task
+}
+
+func TestHookTracksActivity(t *testing.T) {
+	e := newEnv(t)
+	task := e.running(t)
+	if len(e.agent.hooked) == 0 {
+		t.Fatal("hooks were never written")
+	}
+	steps := []struct {
+		event, input string
+		want         tmt.Activity
+	}{
+		{"SessionStart", `{"source":"startup"}`, tmt.ActivityIdle},
+		{"UserPromptSubmit", `{"prompt":"go"}`, tmt.ActivityWorking},
+		{"Stop", `{}`, tmt.ActivityIdle},
+		{"SessionEnd", `{"reason":"other"}`, tmt.ActivityExited},
+	}
+	for _, s := range steps {
+		out := e.hook(t, s.event, s.input)
+		if s.event == "Stop" && strings.TrimSpace(out) != "{}" {
+			t.Fatalf("Stop output = %q", out)
+		}
+		if st := e.status(t, task); st.Activity != s.want || st.State != tmt.StateRunning {
+			t.Fatalf("after %s: %+v", s.event, st)
+		}
+	}
+}
+
+func TestHookIgnoresSubagentsAndUnknownTasks(t *testing.T) {
+	e := newEnv(t)
+	if out := e.hook(t, "Stop", `{"cwd":"/nowhere"}`); out != "" {
+		t.Fatalf("out = %q", out)
+	}
+	ctx := context.Background()
+	if err := e.app.New(ctx, tmt.NewOptions{Base: e.base, Topic: "login", Detach: true}); err != nil {
+		t.Fatal(err)
+	}
+	task := e.task(t, "work-login")
+	e.hook(t, "UserPromptSubmit", `{"cwd":"`+task.Dir+`","agent_id":"sub-1"}`)
+	if st := e.status(t, task); st.Activity != "" {
+		t.Fatalf("subagent changed activity: %+v", st)
+	}
+	e.hook(t, "UserPromptSubmit", `{"cwd":"`+filepath.Join(task.Dir, "nested")+`"}`)
+	if st := e.status(t, task); st.Activity != tmt.ActivityWorking {
+		t.Fatalf("cwd fallback did not resolve the task: %+v", st)
+	}
+}
+
+func TestSendDeliversThroughHooksAndNudgesIdleAgents(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.running(t)
+	e.mux.live["work-login"] = true
+	e.mux.windows = map[string]tmt.WindowID{"work-login/agent": "@1"}
+	e.mux.panes = map[tmt.WindowID][]tmt.Pane{"@1": {{ID: "%1"}}}
+
+	e.hook(t, "UserPromptSubmit", `{}`)
+	if err := e.app.Send(ctx, tmt.SendOptions{Topic: "work-login", From: "work-root", Text: "also fix signup"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.mux.ran) != 0 {
+		t.Fatalf("nudged a working agent: %v", e.mux.ran)
+	}
+	var stop struct {
+		Decision string `json:"decision"`
+		Reason   string `json:"reason"`
+	}
+	out := e.hook(t, "Stop", `{}`)
+	if err := json.Unmarshal([]byte(out), &stop); err != nil {
+		t.Fatalf("Stop output %q: %v", out, err)
+	}
+	if stop.Decision != "block" || !strings.Contains(stop.Reason, "Message from work-root") || !strings.Contains(stop.Reason, "also fix signup") {
+		t.Fatalf("Stop = %+v", stop)
+	}
+	if out := e.hook(t, "Stop", `{"stop_hook_active":true}`); strings.TrimSpace(out) != "{}" {
+		t.Fatalf("second Stop re-delivered: %q", out)
+	}
+
+	if err := e.app.Send(ctx, tmt.SendOptions{Topic: "work-login", Text: "status?"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(e.mux.ran["%1"], "tmt message") {
+		t.Fatalf("ran = %v", e.mux.ran)
+	}
+	var submit struct {
+		HookSpecificOutput struct {
+			HookEventName     string `json:"hookEventName"`
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	out = e.hook(t, "UserPromptSubmit", `{"prompt":"You have a new tmt message"}`)
+	if err := json.Unmarshal([]byte(out), &submit); err != nil {
+		t.Fatalf("UserPromptSubmit output %q: %v", out, err)
+	}
+	if submit.HookSpecificOutput.HookEventName != "UserPromptSubmit" || !strings.Contains(submit.HookSpecificOutput.AdditionalContext, "Message from the user") {
+		t.Fatalf("UserPromptSubmit = %+v", submit)
+	}
+
+	var via []string
+	if _, err := e.events.Read(ctx, 0, func(ev tmt.Event) error {
+		if ev.Type == tmt.EventMessageDelivered {
+			via = append(via, ev.Data["via"].(string))
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(via, []string{"stop_hook", "context"}) {
+		t.Fatalf("delivered via = %v", via)
+	}
+}
+
+func TestSendDoesNotNudgeExitedOrUnknownAgents(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.running(t)
+	e.mux.live["work-login"] = true
+	e.mux.windows = map[string]tmt.WindowID{"work-login/agent": "@1"}
+	e.mux.panes = map[tmt.WindowID][]tmt.Pane{"@1": {{ID: "%1"}}}
+	if err := e.app.Send(ctx, tmt.SendOptions{Topic: "work-login", Text: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	e.hook(t, "SessionEnd", `{}`)
+	if err := e.app.Send(ctx, tmt.SendOptions{Topic: "work-login", Text: "hi again"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.mux.ran) != 0 {
+		t.Fatalf("nudged = %v", e.mux.ran)
+	}
+	out := e.hook(t, "SessionStart", `{"source":"startup"}`)
+	if !strings.Contains(out, "hi again") || !strings.Contains(out, `"SessionStart"`) {
+		t.Fatalf("SessionStart did not deliver queued messages: %q", out)
+	}
+}
+
+func TestInboxPeekAndClaim(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	if err := e.app.New(ctx, tmt.NewOptions{Base: e.base, Topic: "login", Detach: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, msg := range []string{"one", "two"} {
+		if err := e.app.Send(ctx, tmt.SendOptions{Topic: "work-login", Text: msg, NoNudge: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(peek bool) []tmt.Message {
+		t.Helper()
+		e.out.Reset()
+		if err := e.app.ShowInbox(ctx, tmt.InboxOptions{Topic: "work-login", Peek: peek, JSON: true}); err != nil {
+			t.Fatal(err)
+		}
+		var msgs []tmt.Message
+		if err := json.Unmarshal(e.out.Bytes(), &msgs); err != nil {
+			t.Fatal(err)
+		}
+		return msgs
+	}
+	if got := read(true); len(got) != 2 || got[0].Text != "one" || got[1].Text != "two" {
+		t.Fatalf("peek = %+v", got)
+	}
+	if got := read(false); len(got) != 2 {
+		t.Fatalf("claim = %+v", got)
+	}
+	if got := read(false); len(got) != 0 {
+		t.Fatalf("claimed twice: %+v", got)
 	}
 }

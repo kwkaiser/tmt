@@ -193,6 +193,9 @@ func (a *App) writeContext(ctx context.Context, t Task) error {
 	if err := a.agent(t).WriteContext(ctx, t, wts); err != nil {
 		return err
 	}
+	if err := a.agent(t).WriteHooks(ctx, t, a.Config.Self); err != nil {
+		return err
+	}
 	if err := a.Shell.Write(ctx, t); err != nil {
 		return err
 	}
@@ -208,7 +211,8 @@ func (a *App) agentCommand(t Task, withPrompt bool) string {
 	if withPrompt && t.Prompt != "" {
 		promptFile = filepath.Join(t.Dir, PromptFile)
 	}
-	return a.Env.Wrap(t.Dir, a.agent(t).Command(t.Dir, promptFile))
+	env := "export " + EnvTask + "=" + shellQuote(t.Topic) + " " + EnvDir + "=" + shellQuote(t.Dir) + " && "
+	return a.Env.Wrap(t.Dir, env+a.agent(t).Command(t.Dir, promptFile))
 }
 
 func (a *App) liveSessions(ctx context.Context) (map[string]bool, error) {
@@ -236,6 +240,9 @@ func (a *App) ensureSession(ctx context.Context, t Task, command string) error {
 	}
 	if !has {
 		if err := a.agent(t).Trust(ctx, t.Dir); err != nil {
+			return err
+		}
+		if err := a.agent(t).WriteHooks(ctx, t, a.Config.Self); err != nil {
 			return err
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"git.kwkaiser.io/kwkaiser/tmt/internal/agenthooks"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/taskfiles"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/tmt"
 )
@@ -31,6 +32,24 @@ var _ tmt.Agent = (*Agent)(nil)
 
 func New(command string) *Agent {
 	return &Agent{Cmd: command, Getenv: os.Getenv, HomeDir: os.UserHomeDir}
+}
+
+const (
+	Name         = "claude"
+	settingsFile = "settings.local.json"
+)
+
+var hooks = []agenthooks.Hook{
+	{Event: "SessionStart"},
+	{Event: "UserPromptSubmit"},
+	{Event: "Stop"},
+	{Event: "SessionEnd"},
+}
+
+func (a *Agent) Name() string { return Name }
+
+func (a *Agent) WriteHooks(ctx context.Context, t tmt.Task, self string) error {
+	return agenthooks.Write(filepath.Join(t.Dir, ".claude", settingsFile), self, Name, hooks)
 }
 
 func (a *Agent) Command(dir, promptFile string) string {

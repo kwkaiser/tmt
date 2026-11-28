@@ -153,9 +153,11 @@ type jsonTask struct {
 }
 
 type jsonStatus struct {
-	State   AgentState `json:"state"`
-	Message string     `json:"message,omitempty"`
-	Updated *time.Time `json:"updated,omitempty"`
+	State      AgentState `json:"state"`
+	Message    string     `json:"message,omitempty"`
+	Updated    *time.Time `json:"updated,omitempty"`
+	Activity   Activity   `json:"activity,omitempty"`
+	ActivityAt *time.Time `json:"activity_at,omitempty"`
 }
 
 type jsonRepo struct {
@@ -181,10 +183,15 @@ func (a *App) lsJSON(tasks []*lsTask, withPR bool) error {
 			Repos:     make([]jsonRepo, len(lt.Repos)),
 		}
 		if lt.HasStatus {
-			js := &jsonStatus{State: lt.Status.State, Message: lt.Status.Message}
-			if !lt.Status.Updated.IsZero() {
-				ts := lt.Status.Updated
+			st := lt.Status
+			js := &jsonStatus{State: st.State, Message: st.Message, Activity: st.Activity}
+			if !st.Updated.IsZero() {
+				ts := st.Updated
 				js.Updated = &ts
+			}
+			if !st.ActivityAt.IsZero() {
+				ts := st.ActivityAt
+				js.ActivityAt = &ts
 			}
 			jt.Status = js
 		}

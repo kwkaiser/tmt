@@ -26,6 +26,8 @@ const usage = `usage:
   tmt status [-t topic] <running|blocked|finished> [message...]
   tmt events [-f] [--json] [-t topic] [--children] [--type type] [--since seq]
   tmt wait [-t topic] [--until state,...] [--timeout duration]
+  tmt send -t topic [--from topic] [--no-nudge] [--file path | message...]
+  tmt inbox [-t topic] [--peek] [--json]
   tmt fresh [base]
   tmt done [-f] [-y] [topic]
   tmt close [-y]
@@ -47,6 +49,9 @@ type app interface {
 	SetAgentStatus(ctx context.Context, o tmt.StatusOptions) error
 	ShowEvents(ctx context.Context, o tmt.EventsOptions) error
 	Wait(ctx context.Context, o tmt.WaitOptions) error
+	Send(ctx context.Context, o tmt.SendOptions) error
+	ShowInbox(ctx context.Context, o tmt.InboxOptions) error
+	Hook(ctx context.Context, agent, event string, stdin io.Reader) error
 	Fresh(ctx context.Context, query string) error
 	Done(ctx context.Context, o tmt.DoneOptions) error
 	Close(ctx context.Context, yes bool) error
@@ -232,6 +237,39 @@ func newRootCmd(build factory) *cobra.Command {
 	waitCmd.Flags().DurationVar(&wait.Timeout, "timeout", 0, "give up after this long and exit 124")
 	root.AddCommand(waitCmd)
 
+	var send tmt.SendOptions
+	var sendFile promptFlags
+	sendCmd := sub("send -t topic [--from topic] [--no-nudge] [--file path | message...]", "queue a message for a task's agent and prompt it if idle", 0, -1,
+		func(ctx context.Context, a app, args []string) error {
+			o := send
+			text, err := sendFile.read()
+			if err != nil {
+				return err
+			}
+			if text != "" && len(args) > 0 {
+				return errors.New("pass a message or --file, not both")
+			}
+			if text == "" {
+				text = strings.Join(args, " ")
+			}
+			o.Text = text
+			return a.Send(ctx, o)
+		})
+	sendCmd.Flags().StringVarP(&send.Topic, "topic", "t", "", "task to message")
+	sendCmd.Flags().StringVar(&send.From, "from", "", "sender (defaults to the current task)")
+	sendCmd.Flags().BoolVar(&send.NoNudge, "no-nudge", false, "only queue the message; never type into the agent")
+	sendCmd.Flags().StringVar(&sendFile.file, "file", "", "read the message from a file, or - for stdin")
+	sendCmd.PreRun = func(cmd *cobra.Command, _ []string) { sendFile.stdin = cmd.InOrStdin() }
+	root.AddCommand(sendCmd)
+
+	var inbox tmt.InboxOptions
+	inboxCmd := sub("inbox [-t topic] [--peek] [--json]", "print and acknowledge messages sent to a task", 0, 0,
+		func(ctx context.Context, a app, _ []string) error { return a.ShowInbox(ctx, inbox) })
+	inboxCmd.Flags().StringVarP(&inbox.Topic, "topic", "t", "", "task topic")
+	inboxCmd.Flags().BoolVar(&inbox.Peek, "peek", false, "show pending messages without acknowledging them")
+	inboxCmd.Flags().BoolVar(&inbox.JSON, "json", false, "print messages as JSON")
+	root.AddCommand(inboxCmd)
+
 	root.AddCommand(sub("fresh [base]", "fetch and fast-forward the default branch of every repo in a base", 0, 1,
 		func(ctx context.Context, a app, args []string) error { return a.Fresh(ctx, arg(args, 0)) }))
 
@@ -285,6 +323,23 @@ func newRootCmd(build factory) *cobra.Command {
 	fillCmd.Hidden = true
 	fillCmd.DisableFlagParsing = true
 	root.AddCommand(fillCmd)
+
+	hookCmd := &cobra.Command{
+		Use:                "_hook <agent> <event>",
+		Hidden:             true,
+		DisableFlagParsing: true,
+		Args:               argsBetween(2, 2, "_hook <agent> <event>"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			err := with(func(ctx context.Context, a app, args []string) error {
+				return a.Hook(ctx, args[0], args[1], cmd.InOrStdin())
+			})(cmd, args)
+			if err != nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "tmt: %v\n", err)
+			}
+			return nil
+		},
+	}
+	root.AddCommand(hookCmd)
 
 	previewCmd := sub("_preview <kind> <dir> [name]", "", 2, 3,
 		func(ctx context.Context, a app, args []string) error {

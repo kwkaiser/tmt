@@ -41,12 +41,32 @@ const (
 	StateFinished AgentState = "finished"
 )
 
-const EnvTask = "TMT_TASK"
+type Activity string
+
+const (
+	ActivityWorking Activity = "working"
+	ActivityIdle    Activity = "idle"
+	ActivityExited  Activity = "exited"
+)
+
+const (
+	EnvTask = "TMT_TASK"
+	EnvDir  = "TMT_DIR"
+)
 
 type TaskStatus struct {
-	State   AgentState
-	Message string
-	Updated time.Time
+	State      AgentState
+	Message    string
+	Updated    time.Time
+	Activity   Activity
+	ActivityAt time.Time
+}
+
+type Message struct {
+	ID   string    `json:"id"`
+	From string    `json:"from,omitempty"`
+	Sent time.Time `json:"sent"`
+	Text string    `json:"text"`
 }
 
 type TaskStore interface {
@@ -61,6 +81,10 @@ type TaskStore interface {
 	Link(ctx context.Context, t Task, repo string) error
 	Unlink(ctx context.Context, t Task, repo string) error
 	LinkMissing(ctx context.Context, t Task) ([]string, error)
+
+	Send(ctx context.Context, t Task, m Message) (Message, error)
+	Inbox(ctx context.Context, t Task) ([]Message, error)
+	ClaimInbox(ctx context.Context, t Task) ([]Message, error)
 
 	SetPrompt(ctx context.Context, t Task, prompt string) error
 	SetStatus(ctx context.Context, t Task, s TaskStatus) error

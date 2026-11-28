@@ -43,6 +43,7 @@ tmt ls --json -p                                     # tasks, repos, session up/
 tmt status -t work-auth blocked "need API keys"      # record running|blocked|finished for ls --json
 tmt events -f --children --json                      # stream lifecycle events for tasks this one spawned
 tmt wait -t work-auth --until finished,blocked       # block until a child reports
+tmt send -t work-auth "rebase on main first"         # message a running agent
 tmt done -y work-auth                                # exit 2 instead of prompting when work is unpushed
 tmt gc -y                                            # clean up without confirming
 tmt close -y
@@ -68,6 +69,8 @@ tmt wait -t work-auth --until finished,blocked --timeout 30m   # prints the matc
 | `repo.added` | `repo` |
 | `status.changed` | `state`, `prev`, `message` |
 | `session.opened` | when tmt starts a task's session |
+| `agent.activity` | `activity` (`working`, `idle`, `exited`), `prev` |
+| `message.sent`, `message.delivered` | `id`, `from`, `via` (`context`, `stop_hook`, `inbox`) |
 | `task.removed` | `forced`, or `cause: rollback` |
 | `log.gap` | `requested`, `oldest`: `--since` predates what is retained |
 
@@ -81,6 +84,25 @@ events:
   max_size: 32MiB   # 0 disables the log
   max_age: 30d
 ```
+
+### Messages
+
+```sh
+tmt send -t work-auth "also cover the signup form"   # queue a message; prompts the agent if it is idle
+tmt send -t work-auth --file notes.md --no-nudge     # queue only
+tmt inbox [--peek] [--json]                          # inside a task: read and acknowledge messages
+```
+
+Messages are files under `<task>/.tmt-inbox/`, logged as `message.sent` and `message.delivered`. They reach the agent through lifecycle hooks tmt writes into the task root (`.claude/settings.local.json` for claude, `.codex/hooks.json` for codex, merged with anything already there):
+
+| Hook | Effect |
+| --- | --- |
+| `SessionStart` | activity `idle`; pending messages are added as context |
+| `UserPromptSubmit` | activity `working`; pending messages are added as context |
+| `Stop` | pending messages continue the turn; otherwise activity `idle` |
+| `SessionEnd` | activity `exited` |
+
+Activity shows in `tmt ls --json` and as `agent.activity` events. `tmt send` only types into the terminal when the agent is `idle` and its session is up, and then only a fixed line that makes the next `UserPromptSubmit` hook deliver the message. A working agent gets it when its turn ends; an exited one when its session starts again. The agent command runs with `TMT_TASK` and `TMT_DIR` set so hooks find the task from any directory, and codex is started with `-c 'project_root_markers=[".tmt"]' --dangerously-bypass-hook-trust` so it loads the task root's hooks without a git repo or a `/hooks` review.
 
 ## Task dev shell
 
