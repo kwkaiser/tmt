@@ -79,6 +79,7 @@ func (m *fakeMux) SelectWindow(_ context.Context, id tmt.WindowID) error {
 	return nil
 }
 func (m *fakeMux) KillWindow(context.Context, tmt.WindowID) error { return nil }
+func (m *fakeMux) Notify(context.Context, string, string) error   { return nil }
 func (m *fakeMux) Panes(_ context.Context, id tmt.WindowID) ([]tmt.Pane, error) {
 	return m.panes[id], nil
 }

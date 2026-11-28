@@ -205,6 +205,25 @@ func (t *Tmux) SetStatus(context.Context, tmt.MuxStatus, string) error {
 	return nil
 }
 
+func (t *Tmux) Notify(ctx context.Context, title, body string) error {
+	out, err := t.run(ctx, "list-clients", "-F", "#{client_name}")
+	if err != nil {
+		if exited(err) {
+			return nil
+		}
+		return err
+	}
+	for client := range strings.SplitSeq(out, "\n") {
+		if client == "" {
+			continue
+		}
+		if _, err := t.run(ctx, "display-message", "-c", client, "-d", "5000", strings.ReplaceAll(title+": "+body, "#", "##")); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (t *Tmux) SelectWindow(ctx context.Context, id tmt.WindowID) error {
 	_, err := t.run(ctx, "select-window", "-t", string(id))
 	return err

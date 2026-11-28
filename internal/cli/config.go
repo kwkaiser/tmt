@@ -16,6 +16,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"git.kwkaiser.io/kwkaiser/tmt/internal/tmt"
+	"git.kwkaiser.io/kwkaiser/tmt/internal/userhooks"
 )
 
 var defaultAgentCommands = map[string]string{
@@ -30,6 +31,7 @@ type backendConfig struct {
 	AgentCommands map[string]string
 	AgentDirs     map[string]string
 	Events        eventsConfig
+	Hooks         []userhooks.Rule
 }
 
 type eventsConfig struct {
@@ -43,6 +45,50 @@ type fileConfig struct {
 	Agents map[string]string `yaml:"agents"`
 	Dirs   map[string]string `yaml:"dirs"`
 	Events fileEvents        `yaml:"events"`
+	Hooks  []fileHook        `yaml:"hooks"`
+}
+
+type fileHook struct {
+	On     stringList            `yaml:"on"`
+	When   map[string]stringList `yaml:"when"`
+	Run    string                `yaml:"run"`
+	Notify bool                  `yaml:"notify"`
+}
+
+type stringList []string
+
+func (l *stringList) UnmarshalYAML(n *yaml.Node) error {
+	switch n.Kind {
+	case yaml.ScalarNode:
+		*l = stringList{n.Value}
+		return nil
+	case yaml.SequenceNode:
+		var out []string
+		if err := n.Decode(&out); err != nil {
+			return err
+		}
+		*l = out
+		return nil
+	}
+	return fmt.Errorf("line %d: want a string or a list of strings", n.Line)
+}
+
+func loadHooks(path string, hooks []fileHook) ([]userhooks.Rule, error) {
+	var rules []userhooks.Rule
+	for i, h := range hooks {
+		if len(h.On) == 0 {
+			return nil, fmt.Errorf("%s: hooks[%d]: on is required", path, i)
+		}
+		if h.Run == "" && !h.Notify {
+			return nil, fmt.Errorf("%s: hooks[%d]: set run or notify", path, i)
+		}
+		when := make(map[string][]string, len(h.When))
+		for k, v := range h.When {
+			when[k] = v
+		}
+		rules = append(rules, userhooks.Rule{On: h.On, When: when, Run: h.Run, Notify: h.Notify})
+	}
+	return rules, nil
 }
 
 type fileEvents struct {
@@ -238,6 +284,10 @@ func loadConfig(getenv func(string) string, executable func() (string, error), r
 	if err != nil {
 		return tmt.Config{}, backendConfig{}, err
 	}
+	hooks, err := loadHooks(path, fc.Hooks)
+	if err != nil {
+		return tmt.Config{}, backendConfig{}, err
+	}
 	backends := backendConfig{
 		FZFColors:     getenv("TMT_FZF_COLORS"),
 		Popup:         getenv("TMT_POPUP") != "",
@@ -245,6 +295,7 @@ func loadConfig(getenv func(string) string, executable func() (string, error), r
 		AgentCommands: commands,
 		AgentDirs:     dirs,
 		Events:        events,
+		Hooks:         hooks,
 	}
 	return cfg, backends, nil
 }

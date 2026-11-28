@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -19,6 +20,7 @@ import (
 	"git.kwkaiser.io/kwkaiser/tmt/internal/taskstore"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/tmt"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/trash"
+	"git.kwkaiser.io/kwkaiser/tmt/internal/userhooks"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/zoxide"
 )
 
@@ -55,6 +57,14 @@ func newApp() (app, func() error, error) {
 		log.MaxSize = bc.Events.MaxSize
 		log.MaxAge = bc.Events.MaxAge
 		a.Events = log
+		if len(bc.Hooks) > 0 {
+			a.Hooks = &userhooks.Runner{
+				Rules:  bc.Hooks,
+				Dir:    log.Dir,
+				Notify: m.Notify,
+				Warn:   func(format string, args ...any) { fmt.Fprintf(os.Stderr, "tmt: "+format+"\n", args...) },
+			}
+		}
 	}
 	return a, p.Close, nil
 }

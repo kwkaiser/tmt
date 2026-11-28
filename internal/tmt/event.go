@@ -44,11 +44,15 @@ type EventLog interface {
 	Prune(ctx context.Context) error
 }
 
+type EventHooks interface {
+	Fire(ctx context.Context, t Task, e Event)
+}
+
 func (a *App) emit(ctx context.Context, t Task, typ EventType, source string, data map[string]any) {
 	if a.Events == nil {
 		return
 	}
-	if _, err := a.Events.Append(ctx, Event{
+	e, err := a.Events.Append(ctx, Event{
 		V:      EventVersion,
 		TS:     a.now().UTC(),
 		Type:   typ,
@@ -56,7 +60,12 @@ func (a *App) emit(ctx context.Context, t Task, typ EventType, source string, da
 		Parent: t.Parent,
 		Source: source,
 		Data:   data,
-	}); err != nil {
+	})
+	if err != nil {
 		a.warnf("could not record %s event: %v", typ, err)
+		return
+	}
+	if a.Hooks != nil {
+		a.Hooks.Fire(ctx, t, e)
 	}
 }

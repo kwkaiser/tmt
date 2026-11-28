@@ -5,8 +5,10 @@ import (
 	"io/fs"
 	"reflect"
 	"testing"
+	"time"
 
 	"git.kwkaiser.io/kwkaiser/tmt/internal/tmt"
+	"git.kwkaiser.io/kwkaiser/tmt/internal/userhooks"
 )
 
 func env(kv map[string]string) func(string) string {
@@ -193,5 +195,50 @@ func TestConfigEmptyFile(t *testing.T) {
 	}
 	if backends.Agent != "claude" {
 		t.Fatalf("agent = %q", backends.Agent)
+	}
+}
+func TestConfigHooksAndEvents(t *testing.T) {
+	read := func(string) ([]byte, error) {
+		return []byte(`
+events:
+  segment_size: 1MiB
+  max_size: 0
+  max_age: 7d
+hooks:
+  - on: status.changed
+    when: {state: [finished, blocked]}
+    run: notify-send "$TMT_TOPIC"
+  - on: [task.removed, session.closed]
+    notify: true
+`), nil
+	}
+	_, backends, err := loadConfig(env(map[string]string{"HOME": "/home/k"}), executable, read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEvents := eventsConfig{SegmentSize: 1 << 20, MaxSize: 0, MaxAge: 7 * 24 * time.Hour}
+	if backends.Events != wantEvents {
+		t.Fatalf("events = %+v", backends.Events)
+	}
+	wantHooks := []userhooks.Rule{
+		{On: []string{"status.changed"}, When: map[string][]string{"state": {"finished", "blocked"}}, Run: `notify-send "$TMT_TOPIC"`},
+		{On: []string{"task.removed", "session.closed"}, When: map[string][]string{}, Notify: true},
+	}
+	if !reflect.DeepEqual(backends.Hooks, wantHooks) {
+		t.Fatalf("hooks = %#v", backends.Hooks)
+	}
+}
+
+func TestConfigRejectsBadHooks(t *testing.T) {
+	for _, body := range []string{
+		"hooks:\n  - run: x\n",
+		"hooks:\n  - on: task.removed\n",
+		"events:\n  max_size: lots\n",
+		"events:\n  max_age: forever\n",
+	} {
+		read := func(string) ([]byte, error) { return []byte(body), nil }
+		if _, _, err := loadConfig(env(map[string]string{"HOME": "/home/k"}), executable, read); err == nil {
+			t.Errorf("expected an error for %q", body)
+		}
 	}
 }

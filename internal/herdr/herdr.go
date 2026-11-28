@@ -394,6 +394,10 @@ func (h *Herdr) SetStatus(ctx context.Context, s tmt.MuxStatus, msg string) erro
 	})
 }
 
+func (h *Herdr) Notify(ctx context.Context, title, body string) error {
+	return h.call(ctx, nil, "notification.show", map[string]any{"title": title, "body": body, "sound": "done"})
+}
+
 func (h *Herdr) SelectWindow(ctx context.Context, id tmt.WindowID) error {
 	return h.call(ctx, nil, "tab.focus", map[string]string{"tab_id": string(id)})
 }
