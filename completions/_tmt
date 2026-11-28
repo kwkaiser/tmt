@@ -89,13 +89,13 @@ _tmt() {
         '--json[print one JSON event per line]' \
         '*'{-t,--topic}'[only events for this task]:task:_tmt_tasks' \
         '--children[only tasks spawned from the current task]' \
-        '*--type[only these event types]:type:(task.created task.ready task.failed task.removed repo.added status.changed session.opened agent.activity message.sent message.delivered)' \
+        '*--type[only these event types]:type:(task.created task.ready task.failed task.removed repo.added status.changed session.opened agent.activity message.sent message.delivered session.closed commits.pushed pr.changed)' \
         '--since[only events after this sequence number]:seq: '
       ;;
     wait)
       _arguments -s \
         '-t[task]:task:_tmt_tasks' \
-        '--until[states]:until:_values -s , state creating running blocked finished removed' \
+        '--until[states]:until:_values -s , state creating running blocked finished working idle waiting exited removed' \
         '--timeout[give up after this long]:duration: '
       ;;
     send)
