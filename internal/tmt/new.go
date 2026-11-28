@@ -99,7 +99,7 @@ func (a *App) create(ctx context.Context, o NewOptions) (t Task, err error) {
 }
 
 func (a *App) fillCommand(t Task, repos []string) string {
-	args := append([]string{a.Config.Self, "_fill", t.Topic}, repos...)
+	args := append([]string{a.Config.Self, "__fill", t.Topic}, repos...)
 	for i, s := range args {
 		args[i] = shellQuote(s)
 	}

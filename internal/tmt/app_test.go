@@ -312,7 +312,7 @@ func TestNewDetachDoesNotAttach(t *testing.T) {
 	if len(e.mux.ensured) != 1 || e.mux.ensured[0].Name != "work-login" {
 		t.Fatalf("ensured = %+v", e.mux.ensured)
 	}
-	if want := "'/bin/tmt' '_fill' 'work-login'"; e.mux.ensured[0].Command != want {
+	if want := "'/bin/tmt' '__fill' 'work-login'"; e.mux.ensured[0].Command != want {
 		t.Fatalf("command = %q; want %q", e.mux.ensured[0].Command, want)
 	}
 	task := e.task(t, "work-login")

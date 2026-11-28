@@ -312,7 +312,7 @@ func newRootCmd(build factory) *cobra.Command {
 	windowCmd.Flags().StringVarP(&window.Dir, "dir", "C", "", "directory for a new window or pane (default: working directory)")
 	root.AddCommand(windowCmd)
 
-	fillCmd := sub("_fill <topic> [repo...]", "", 1, -1,
+	fillCmd := sub("__fill <topic> [repo...]", "", 1, -1,
 		func(ctx context.Context, a app, args []string) error {
 			command, err := a.Fill(ctx, args[0], args[1:])
 			if err != nil {
@@ -321,14 +321,16 @@ func newRootCmd(build factory) *cobra.Command {
 			return execShell(command)
 		})
 	fillCmd.Hidden = true
+	fillCmd.Aliases = []string{"_fill"}
 	fillCmd.DisableFlagParsing = true
 	root.AddCommand(fillCmd)
 
 	hookCmd := &cobra.Command{
-		Use:                "_hook <agent> <event>",
+		Use:                "__hook <agent> <event>",
+		Aliases:            []string{"_hook"},
 		Hidden:             true,
 		DisableFlagParsing: true,
-		Args:               argsBetween(2, 2, "_hook <agent> <event>"),
+		Args:               argsBetween(2, 2, "__hook <agent> <event>"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			err := with(func(ctx context.Context, a app, args []string) error {
 				return a.Hook(ctx, args[0], args[1], cmd.InOrStdin())
@@ -341,19 +343,21 @@ func newRootCmd(build factory) *cobra.Command {
 	}
 	root.AddCommand(hookCmd)
 
-	previewCmd := sub("_preview <kind> <dir> [name]", "", 2, 3,
+	previewCmd := sub("__preview <kind> <dir> [name]", "", 2, 3,
 		func(ctx context.Context, a app, args []string) error {
 			return a.Preview(ctx, args[0], args[1], arg(args, 2))
 		})
 	previewCmd.Hidden = true
+	previewCmd.Aliases = []string{"_preview"}
 	previewCmd.DisableFlagParsing = true
 	root.AddCommand(previewCmd)
 
-	completeCmd := sub("_complete <kind> [arg]", "", 1, 2,
+	completeCmd := sub("__candidates <kind> [arg]", "", 1, 2,
 		func(ctx context.Context, a app, args []string) error {
 			return a.Complete(ctx, args[0], arg(args, 1))
 		})
 	completeCmd.Hidden = true
+	completeCmd.Aliases = []string{"_complete"}
 	completeCmd.DisableFlagParsing = true
 	root.AddCommand(completeCmd)
 

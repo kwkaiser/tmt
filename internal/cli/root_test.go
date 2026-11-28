@@ -131,11 +131,11 @@ func TestDispatch(t *testing.T) {
 		{[]string{"switch"}, call{"Switch", nil}},
 		{[]string{"window", "api"}, call{"Window", []any{tmt.WindowOptions{Name: "api", Command: []string{}}}}},
 		{[]string{"window", "-s", "w1", "-C", "/t/api", "api", "--", "nvim", "+3", "a b"}, call{"Window", []any{tmt.WindowOptions{Session: "w1", Name: "api", Dir: "/t/api", Command: []string{"nvim", "+3", "a b"}}}}},
-		{[]string{"_preview", "task", "/t/web/web-login"}, call{"Preview", []any{"task", "/t/web/web-login", ""}}},
-		{[]string{"_preview", "repo", "/t/web/web-login", "api"}, call{"Preview", []any{"repo", "/t/web/web-login", "api"}}},
+		{[]string{"__preview", "task", "/t/web/web-login"}, call{"Preview", []any{"task", "/t/web/web-login", ""}}},
+		{[]string{"__preview", "repo", "/t/web/web-login", "api"}, call{"Preview", []any{"repo", "/t/web/web-login", "api"}}},
 		{[]string{"_complete", "tasks"}, call{"Complete", []any{"tasks", ""}}},
-		{[]string{"_complete", "base-repos", "web"}, call{"Complete", []any{"base-repos", "web"}}},
-		{[]string{"_complete", "task-repos", "-x"}, call{"Complete", []any{"task-repos", "-x"}}},
+		{[]string{"__candidates", "base-repos", "web"}, call{"Complete", []any{"base-repos", "web"}}},
+		{[]string{"__candidates", "task-repos", "-x"}, call{"Complete", []any{"task-repos", "-x"}}},
 	}
 	for _, c := range cases {
 		t.Run(strings.Join(c.args, " "), func(t *testing.T) {
@@ -170,8 +170,8 @@ func TestArgErrors(t *testing.T) {
 		{[]string{"done", "a", "-f", "b"}, "tmt: usage: tmt done [-f] [-y] [topic]\n"},
 		{[]string{"close", "x"}, "tmt: usage: tmt close [-y]\n"},
 		{[]string{"gc", "x"}, "tmt: usage: tmt gc [-y]\n"},
-		{[]string{"_preview", "task"}, "tmt: usage: tmt _preview <kind> <dir> [name]\n"},
-		{[]string{"_complete"}, "tmt: usage: tmt _complete <kind> [arg]\n"},
+		{[]string{"__preview", "task"}, "tmt: usage: tmt __preview <kind> <dir> [name]\n"},
+		{[]string{"__candidates"}, "tmt: usage: tmt __candidates <kind> [arg]\n"},
 	}
 	for _, c := range cases {
 		t.Run(strings.Join(c.args, " "), func(t *testing.T) {
@@ -339,7 +339,7 @@ func TestFillExecsAgent(t *testing.T) {
 	orig := execShell
 	execShell = func(command string) error { got = command; return nil }
 	t.Cleanup(func() { execShell = orig })
-	h := execute(t, &fakeApp{}, "_fill", "web-login", "api", "ui")
+	h := execute(t, &fakeApp{}, "__fill", "web-login", "api", "ui")
 	if h.runCode != 0 {
 		t.Fatalf("code = %d; stderr %q", h.runCode, h.stderr.String())
 	}

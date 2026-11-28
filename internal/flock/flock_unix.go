@@ -5,22 +5,23 @@ package flock
 import (
 	"errors"
 	"os"
-	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 func lock(f *os.File, block bool) (bool, error) {
-	how := syscall.LOCK_EX
+	how := unix.LOCK_EX
 	if !block {
-		how |= syscall.LOCK_NB
+		how |= unix.LOCK_NB
 	}
 	for {
-		err := syscall.Flock(int(f.Fd()), how)
+		err := unix.Flock(int(f.Fd()), how)
 		switch {
 		case err == nil:
 			return true, nil
-		case errors.Is(err, syscall.EINTR):
+		case errors.Is(err, unix.EINTR):
 			continue
-		case !block && errors.Is(err, syscall.EWOULDBLOCK):
+		case !block && errors.Is(err, unix.EWOULDBLOCK):
 			return false, nil
 		default:
 			return false, err

@@ -2,13 +2,13 @@
 
 _tmt_tasks() {
   local -a tasks
-  tasks=(${(f)"$(tmt _complete tasks 2>/dev/null)"})
+  tasks=(${(f)"$(tmt __candidates tasks 2>/dev/null)"})
   _wanted tasks expl task compadd -a tasks
 }
 
 _tmt_repos() {
   local -a repos
-  repos=(${(f)"$(tmt _complete "$@" 2>/dev/null)"})
+  repos=(${(f)"$(tmt __candidates "$@" 2>/dev/null)"})
   _wanted repos expl repo compadd -F line -a repos
 }
 

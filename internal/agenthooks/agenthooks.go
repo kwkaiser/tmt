@@ -20,7 +20,11 @@ type Hook struct {
 }
 
 func Marker(agent string) string {
-	return " _hook " + agent + " "
+	return " __hook " + agent + " "
+}
+
+func owned(cmd, agent string) bool {
+	return strings.Contains(cmd, Marker(agent)) || strings.Contains(cmd, " _hook "+agent+" ")
 }
 
 func Command(self, agent, event string) string {
@@ -57,9 +61,8 @@ func Write(path, self, agent string, hooks []Hook) error {
 		}
 		events = map[string]any{}
 	}
-	marker := Marker(agent)
 	for name, groups := range events {
-		kept := withoutOwned(groups, marker)
+		kept := withoutOwned(groups, agent)
 		if len(kept) == 0 {
 			delete(events, name)
 		} else {
@@ -97,7 +100,7 @@ func Write(path, self, agent string, hooks []Hook) error {
 	return taskfiles.WriteAtomic(path, buf.Bytes(), mode)
 }
 
-func withoutOwned(groups any, marker string) []any {
+func withoutOwned(groups any, agent string) []any {
 	list, ok := groups.([]any)
 	if !ok {
 		return nil
@@ -110,7 +113,7 @@ func withoutOwned(groups any, marker string) []any {
 		hs, _ := m["hooks"].([]any)
 		for _, h := range hs {
 			hm, _ := h.(map[string]any)
-			if cmd, _ := hm["command"].(string); strings.Contains(cmd, marker) {
+			if cmd, _ := hm["command"].(string); owned(cmd, agent) {
 				return true
 			}
 		}

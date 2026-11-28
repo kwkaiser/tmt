@@ -43,11 +43,11 @@ func TestWriteMergesWithExistingSettings(t *testing.T) {
 		t.Fatal("permissions were dropped")
 	}
 	stop := cfg.Hooks["Stop"]
-	if len(stop) != 2 || stop[0].Hooks[0].Command != "say done" || stop[1].Hooks[0].Command != "'/new/tmt' _hook claude Stop" {
+	if len(stop) != 2 || stop[0].Hooks[0].Command != "say done" || stop[1].Hooks[0].Command != "'/new/tmt' __hook claude Stop" {
 		t.Fatalf("Stop = %+v", stop)
 	}
 	start := cfg.Hooks["SessionStart"]
-	if len(start) != 1 || start[0].Matcher != "startup" || !strings.HasSuffix(start[0].Hooks[0].Command, "_hook claude SessionStart") {
+	if len(start) != 1 || start[0].Matcher != "startup" || !strings.HasSuffix(start[0].Hooks[0].Command, "__hook claude SessionStart") {
 		t.Fatalf("SessionStart = %+v", start)
 	}
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
@@ -64,7 +64,7 @@ func TestWriteLeavesOtherAgentsAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(path)
-	if !strings.Contains(string(data), "_hook codex Stop") || !strings.Contains(string(data), "_hook claude Stop") {
+	if !strings.Contains(string(data), "__hook codex Stop") || !strings.Contains(string(data), "__hook claude Stop") {
 		t.Fatalf("hooks = %s", data)
 	}
 }

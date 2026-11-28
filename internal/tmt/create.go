@@ -21,7 +21,7 @@ func (a *App) Create(ctx context.Context) error {
 	picked, ok, err := a.Picker.Pick(ctx, Pick{
 		Label:   "Base",
 		Header:  a.header("<enter>", "pick base"),
-		Preview: []string{a.Config.Self, "_complete", "base-repos", PickKey},
+		Preview: []string{a.Config.Self, "__candidates", "base-repos", PickKey},
 		Items:   items,
 	})
 	if err != nil || !ok || len(picked.Items) == 0 {
