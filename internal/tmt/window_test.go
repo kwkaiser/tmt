@@ -26,6 +26,19 @@ func TestWindowCreatesAndRuns(t *testing.T) {
 	}
 }
 
+func TestWindowForwardsRuntimeEnv(t *testing.T) {
+	e := newEnv(t)
+	e.mux.current = "w1"
+	e.environ["TMT_ROOT"] = "/sandbox/tasks"
+	err := e.app.Window(t.Context(), tmt.WindowOptions{Name: "api", Dir: "/t/api", Command: []string{"tmt", "ls"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := e.mux.ran["%new"], `export TMT_ROOT='/sandbox/tasks' && tmt ls`; got != want {
+		t.Fatalf("ran = %q; want %q", got, want)
+	}
+}
+
 func TestWindowReusesIdlePane(t *testing.T) {
 	e := newEnv(t)
 	e.mux.windows = map[string]tmt.WindowID{"s/api": "@1"}

@@ -212,8 +212,38 @@ func (a *App) agentCommand(t Task, withPrompt bool) string {
 	if withPrompt && t.Prompt != "" {
 		promptFile = filepath.Join(t.Dir, PromptFile)
 	}
-	env := "export " + EnvTask + "=" + shellQuote(t.Topic) + " " + EnvDir + "=" + shellQuote(t.Dir) + " && "
+	env := exportPrefix(append([]string{EnvTask + "=" + shellQuote(t.Topic), EnvDir + "=" + shellQuote(t.Dir)}, a.forwardedEnv()...))
 	return a.Env.Wrap(t.Dir, env+a.agent(t).Command(t.Dir, promptFile))
+}
+
+var (
+	forwardedPathVars = []string{"TMT_ROOT", "TMT_CONFIG"}
+	forwardedVars     = []string{"TMT_BRANCH_PREFIX", "TMT_CLONE", "TMT_AGENT", "TMT_CLAUDE_COMMAND", "TMT_MUX"}
+)
+
+func (a *App) forwardedEnv() []string {
+	var env []string
+	for _, k := range forwardedPathVars {
+		if v := a.getenv(k); v != "" {
+			if abs, err := filepath.Abs(v); err == nil {
+				v = abs
+			}
+			env = append(env, k+"="+shellQuote(v))
+		}
+	}
+	for _, k := range forwardedVars {
+		if v := a.getenv(k); v != "" {
+			env = append(env, k+"="+shellQuote(v))
+		}
+	}
+	return env
+}
+
+func exportPrefix(assignments []string) string {
+	if len(assignments) == 0 {
+		return ""
+	}
+	return "export " + strings.Join(assignments, " ") + " && "
 }
 
 func (a *App) liveSessions(ctx context.Context) (map[string]bool, error) {
