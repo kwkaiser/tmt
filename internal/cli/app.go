@@ -10,6 +10,7 @@ import (
 	"git.kwkaiser.io/kwkaiser/tmt/internal/codex"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/devshell"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/direnv"
+	"git.kwkaiser.io/kwkaiser/tmt/internal/eventlog"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/forge"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/fzf"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/gitcli"
@@ -31,7 +32,7 @@ func newApp() (app, func() error, error) {
 		return nil, nil, err
 	}
 	p := prompt.New()
-	return &tmt.App{
+	a := &tmt.App{
 		Config: cfg,
 		Tasks:  taskstore.New(cfg.Root),
 		Git:    gitcli.New(),
@@ -47,7 +48,15 @@ func newApp() (app, func() error, error) {
 		Shell:  devshell.New(),
 		Out:    os.Stdout,
 		Err:    os.Stderr,
-	}, p.Close, nil
+	}
+	if bc.Events.MaxSize > 0 {
+		log := eventlog.New(filepath.Join(cfg.Root, ".tmt"))
+		log.SegmentSize = bc.Events.SegmentSize
+		log.MaxSize = bc.Events.MaxSize
+		log.MaxAge = bc.Events.MaxAge
+		a.Events = log
+	}
+	return a, p.Close, nil
 }
 
 func newAgents(bc backendConfig) *agents.Selector {

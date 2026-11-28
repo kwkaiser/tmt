@@ -325,6 +325,8 @@ func decode(data []byte) tmt.Task {
 			t.Branch = value
 		case "session":
 			t.Session = value
+		case "parent":
+			t.Parent = value
 		}
 	}
 	return t
@@ -336,5 +338,8 @@ func encode(t tmt.Task) []byte {
 	fmt.Fprintf(&b, "base=%s\n", t.Base)
 	fmt.Fprintf(&b, "branch=%s\n", t.Branch)
 	fmt.Fprintf(&b, "session=%s\n", t.Session)
+	if t.Parent != "" {
+		fmt.Fprintf(&b, "parent=%s\n", t.Parent)
+	}
 	return b.Bytes()
 }
