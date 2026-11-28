@@ -49,7 +49,7 @@ func (a *App) Window(ctx context.Context, o WindowOptions) error {
 		return a.Mux.SelectWindow(ctx, id)
 	}
 
-	command := shellCommand(o.Command)
+	command := exportPrefix(a.forwardedEnv()) + shellCommand(o.Command)
 	pane, cd, err := a.commandPane(ctx, id, found, o.Dir)
 	if err != nil {
 		return err

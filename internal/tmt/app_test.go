@@ -359,6 +359,47 @@ func TestFillPassesPrompt(t *testing.T) {
 	}
 }
 
+func TestNewForwardsRuntimeEnv(t *testing.T) {
+	e := newEnv(t)
+	e.environ["TMT_ROOT"] = e.root
+	e.environ["TMT_CONFIG"] = "sandbox/config.yaml"
+	e.environ["TMT_AGENT"] = "codex"
+	e.environ["TMT_FZF_COLORS"] = "dark"
+	if err := e.app.New(context.Background(), tmt.NewOptions{Base: e.base, Topic: "login", Detach: true}); err != nil {
+		t.Fatal(err)
+	}
+	config, err := filepath.Abs("sandbox/config.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "export TMT_ROOT='" + e.root + "' TMT_CONFIG='" + config + "' TMT_AGENT='codex' && '/bin/tmt' '__fill' 'work-login'"
+	if len(e.mux.ensured) != 1 || e.mux.ensured[0].Command != want {
+		t.Fatalf("ensured = %+v; want command %q", e.mux.ensured, want)
+	}
+}
+
+func TestFillForwardsRuntimeEnv(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	if err := e.app.New(ctx, tmt.NewOptions{Base: e.base, Topic: "login", Detach: true}); err != nil {
+		t.Fatal(err)
+	}
+	e.environ["TMT_ROOT"] = e.root
+	e.environ["TMT_BRANCH_PREFIX"] = "me/"
+	e.environ["TMT_CLAUDE_COMMAND"] = "ccpm --it's"
+	e.environ["TMT_MUX"] = "herdr"
+	cmd, err := e.app.Fill(ctx, "work-login", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := e.task(t, "work-login")
+	want := "export TMT_TASK='" + task.Topic + "' TMT_DIR='" + task.Dir + "' TMT_ROOT='" + e.root +
+		`' TMT_BRANCH_PREFIX='me/' TMT_CLAUDE_COMMAND='ccpm --it'\''s' TMT_MUX='herdr' && agent`
+	if cmd != want {
+		t.Fatalf("Fill = %q; want %q", cmd, want)
+	}
+}
+
 func TestFillWithoutPrompt(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()

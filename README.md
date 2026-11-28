@@ -109,7 +109,7 @@ Messages are files under `<task>/.tmt-inbox/`, logged as `message.sent` and `mes
 | `Stop` | pending messages continue the turn; otherwise activity `idle` |
 | `SessionEnd` | activity `exited` |
 
-Activity shows in `tmt ls --json` and as `agent.activity` events. A permission prompt also sets a `running` task to `blocked` with `auto: true` and restores it once the agent continues; a state set with `tmt status` is never overridden. `tmt send` only types into the terminal when the agent is `idle` and its session is up, and then only a fixed line that makes the next `UserPromptSubmit` hook deliver the message. A working agent gets it at its next tool call or when its turn ends; a waiting one once it continues; an exited one when its session starts again. The agent command runs with `TMT_TASK` and `TMT_DIR` set so hooks find the task from any directory, and codex is started with `-c 'project_root_markers=[".tmt"]' --dangerously-bypass-hook-trust` so it loads the task root's hooks without a git repo or a `/hooks` review.
+Activity shows in `tmt ls --json` and as `agent.activity` events. A permission prompt also sets a `running` task to `blocked` with `auto: true` and restores it once the agent continues; a state set with `tmt status` is never overridden. `tmt send` only types into the terminal when the agent is `idle` and its session is up, and then only a fixed line that makes the next `UserPromptSubmit` hook deliver the message. A working agent gets it at its next tool call or when its turn ends; a waiting one once it continues; an exited one when its session starts again. The agent command runs with `TMT_TASK` and `TMT_DIR` set so hooks find the task from any directory, plus the [runtime configuration](#configuration) of the tmt that started it, and codex is started with `-c 'project_root_markers=[".tmt"]' --dangerously-bypass-hook-trust` so it loads the task root's hooks without a git repo or a `/hooks` review.
 
 ### User hooks
 
@@ -166,6 +166,8 @@ The flake exports `homeModules.default` (also `homeManagerModules.default`), whi
 | `TMT_AGENT`         | `claude` (overrides `agent` in the config file) |
 | `TMT_CLAUDE_COMMAND`| overrides `agents.claude` in the config file |
 | `TMT_CONFIG`        | `$XDG_CONFIG_HOME/tmt/config.yaml`    |
+
+Commands tmt starts in a session (the `__fill` step, the agent, and `tmt window` commands) re-export whichever of `TMT_ROOT`, `TMT_CONFIG`, `TMT_BRANCH_PREFIX`, `TMT_CLONE`, `TMT_AGENT`, `TMT_CLAUDE_COMMAND` and `TMT_MUX` are set, with `TMT_ROOT` and `TMT_CONFIG` made absolute, so they behave the same as the tmt that started them even when the multiplexer server has a different environment.
 
 ### Agents
 
