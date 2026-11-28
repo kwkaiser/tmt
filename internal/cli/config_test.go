@@ -42,6 +42,7 @@ func TestConfigDefaults(t *testing.T) {
 		Agent:         "claude",
 		AgentCommands: map[string]string{"claude": "ccp", "codex": "codex"},
 		AgentDirs:     map[string]string{},
+		Events:        defaultEvents,
 	}
 	if want := wantBackends; !reflect.DeepEqual(backends, want) {
 		t.Fatalf("backends = %#v; want %#v", backends, want)
@@ -89,6 +90,7 @@ func TestConfigEnv(t *testing.T) {
 		Agent:         "codex",
 		AgentCommands: map[string]string{"claude": "claude --resume", "codex": "codex"},
 		AgentDirs:     map[string]string{},
+		Events:        defaultEvents,
 	}
 	if !reflect.DeepEqual(backends, wantBackends) {
 		t.Fatalf("backends = %#v; want %#v", backends, wantBackends)
@@ -128,6 +130,7 @@ dirs:
 		Agent:         "codex",
 		AgentCommands: map[string]string{"claude": "ccpm", "codex": "codex"},
 		AgentDirs:     map[string]string{"/home/k/work": "claude", "/srv/code": "codex"},
+		Events:        defaultEvents,
 	}
 	if !reflect.DeepEqual(backends, want) {
 		t.Fatalf("backends = %#v; want %#v", backends, want)

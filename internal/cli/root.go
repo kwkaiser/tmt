@@ -24,6 +24,8 @@ const usage = `usage:
   tmt open [-d] [--prompt text | --prompt-file path] [topic]
   tmt ls [-p] [--json]
   tmt status [-t topic] <running|blocked|finished> [message...]
+  tmt events [-f] [--json] [-t topic] [--children] [--type type] [--since seq]
+  tmt wait [-t topic] [--until state,...] [--timeout duration]
   tmt fresh [base]
   tmt done [-f] [-y] [topic]
   tmt close [-y]
@@ -43,6 +45,8 @@ type app interface {
 	Open(ctx context.Context, o tmt.OpenOptions) error
 	Ls(ctx context.Context, o tmt.LsOptions) error
 	SetAgentStatus(ctx context.Context, o tmt.StatusOptions) error
+	ShowEvents(ctx context.Context, o tmt.EventsOptions) error
+	Wait(ctx context.Context, o tmt.WaitOptions) error
 	Fresh(ctx context.Context, query string) error
 	Done(ctx context.Context, o tmt.DoneOptions) error
 	Close(ctx context.Context, yes bool) error
@@ -208,6 +212,26 @@ func newRootCmd(build factory) *cobra.Command {
 	statusCmd.Flags().StringVarP(&statusTopic, "topic", "t", "", "task topic")
 	root.AddCommand(statusCmd)
 
+	var events tmt.EventsOptions
+	eventsCmd := sub("events [-f] [--json] [-t topic] [--children] [--type type] [--since seq]", "print or follow the task event log", 0, 0,
+		func(ctx context.Context, a app, _ []string) error { return a.ShowEvents(ctx, events) })
+	eventsCmd.Flags().BoolVarP(&events.Follow, "follow", "f", false, "keep printing new events; starts at the end unless --since is given")
+	eventsCmd.Flags().BoolVar(&events.JSON, "json", false, "print one JSON event per line")
+	eventsCmd.Flags().StringSliceVarP(&events.Topics, "topic", "t", nil, "only events for these tasks")
+	eventsCmd.Flags().BoolVar(&events.Children, "children", false, "only events for tasks spawned from the current task")
+	eventsCmd.Flags().StringSliceVar(&events.Types, "type", nil, "only these event types; a trailing * matches a prefix")
+	eventsCmd.Flags().Uint64Var(&events.Since, "since", 0, "only events after this sequence number")
+	eventsCmd.PreRun = func(cmd *cobra.Command, _ []string) { events.HasSince = cmd.Flags().Changed("since") }
+	root.AddCommand(eventsCmd)
+
+	var wait tmt.WaitOptions
+	waitCmd := sub("wait [-t topic] [--until state,...] [--timeout duration]", "block until a task reaches a state", 0, 0,
+		func(ctx context.Context, a app, _ []string) error { return a.Wait(ctx, wait) })
+	waitCmd.Flags().StringVarP(&wait.Topic, "topic", "t", "", "task topic")
+	waitCmd.Flags().StringSliceVar(&wait.Until, "until", nil, "states to wait for, or removed (default finished,blocked)")
+	waitCmd.Flags().DurationVar(&wait.Timeout, "timeout", 0, "give up after this long and exit 124")
+	root.AddCommand(waitCmd)
+
 	root.AddCommand(sub("fresh [base]", "fetch and fast-forward the default branch of every repo in a base", 0, 1,
 		func(ctx context.Context, a app, args []string) error { return a.Fresh(ctx, arg(args, 0)) }))
 
@@ -291,8 +315,13 @@ func run(ctx context.Context, cmd *cobra.Command, args []string, stderr io.Write
 		return 1
 	}
 	fmt.Fprintf(stderr, "tmt: %v\n", err)
-	if errors.Is(err, tmt.ErrUnsafe) {
+	switch {
+	case errors.Is(err, tmt.ErrUnsafe):
 		return 2
+	case errors.Is(err, tmt.ErrTaskRemoved):
+		return 3
+	case errors.Is(err, tmt.ErrTimeout):
+		return 124
 	}
 	return 1
 }

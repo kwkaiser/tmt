@@ -41,12 +41,46 @@ tmt new -d --prompt-file plan.md work auth api web   # create without attaching;
 tmt open -d --prompt "continue" work-auth            # restart a stopped session with a new prompt
 tmt ls --json -p                                     # tasks, repos, session up/down, agent status
 tmt status -t work-auth blocked "need API keys"      # record running|blocked|finished for ls --json
+tmt events -f --children --json                      # stream lifecycle events for tasks this one spawned
+tmt wait -t work-auth --until finished,blocked       # block until a child reports
 tmt done -y work-auth                                # exit 2 instead of prompting when work is unpushed
 tmt gc -y                                            # clean up without confirming
 tmt close -y
 ```
 
-The prompt is passed to the agent command as its first argument and recorded under `## Initial prompt` in `CLAUDE.md`/`AGENTS.md`. Agent status starts as `creating`, becomes `running` once worktrees exist (or `blocked` if that fails), and is otherwise set with `tmt status`.
+The prompt is passed to the agent command as its first argument and recorded under `## Initial prompt` in `CLAUDE.md`/`AGENTS.md`. Agent status starts as `creating`, becomes `running` once worktrees exist (or `blocked` if that fails), and is otherwise set with `tmt status`. A task created from inside another task's session (or with `TMT_TASK` set) records it as its `parent`.
+
+### Events
+
+Every state change tmt makes is appended to `$TMT_ROOT/.tmt/events.jsonl` as one JSON object per line (`v`, `seq`, `ts`, `type`, `topic`, `parent`, `source`, `data`):
+
+```sh
+tmt events                                               # everything retained
+tmt events -f --children --type status.changed --json    # stream a parent's children, e.g. under a Claude Code Monitor
+tmt events -f --since 1040 -t work-auth                  # resume after a sequence number
+tmt wait -t work-auth --until finished,blocked --timeout 30m   # prints the matching event; exit 124 on timeout, 3 if the task is removed
+```
+
+| Type | Data |
+| --- | --- |
+| `task.created` | `base`, `branch`, `session`, `dir`, `repos`, `has_prompt` |
+| `task.ready`, `task.failed` | `worktrees` or `error` once `_fill` finishes |
+| `repo.added` | `repo` |
+| `status.changed` | `state`, `prev`, `message` |
+| `session.opened` | when tmt starts a task's session |
+| `task.removed` | `forced`, or `cause: rollback` |
+| `log.gap` | `requested`, `oldest`: `--since` predates what is retained |
+
+`-f` without `--since` starts at the end of the log. `--type` takes a comma-separated list and a trailing `*` matches a prefix.
+
+The log rotates into sealed segments and deletes the oldest when they pass `max_size` or `max_age`, on rotation and on `tmt gc`. Current state lives in `.tmt-status`, so pruning never loses it.
+
+```yaml
+events:
+  segment_size: 4MiB
+  max_size: 32MiB   # 0 disables the log
+  max_age: 30d
+```
 
 ## Task dev shell
 

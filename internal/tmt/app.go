@@ -55,9 +55,18 @@ type App struct {
 	Agents AgentSelector
 	Env    EnvTrust
 	Shell  DevShell
+	Events EventLog
 	Out    io.Writer
 	Err    io.Writer
 	Now    func() time.Time
+	Getenv func(string) string
+}
+
+func (a *App) getenv(key string) string {
+	if a.Getenv != nil {
+		return a.Getenv(key)
+	}
+	return os.Getenv(key)
 }
 
 func (a *App) logf(format string, args ...any) {
@@ -241,14 +250,20 @@ func (a *App) ensureSession(ctx context.Context, t Task, command string) error {
 	for i, r := range wts {
 		windows[i] = Window{Name: r, Dir: filepath.Join(t.Dir, r)}
 	}
-	return a.Mux.EnsureSession(ctx, Session{
+	if err := a.Mux.EnsureSession(ctx, Session{
 		Name:     t.Session,
 		Dir:      t.Dir,
 		Owner:    t.Dir,
 		RootName: rootWindow,
 		Command:  command,
 		Windows:  windows,
-	})
+	}); err != nil {
+		return err
+	}
+	if !has {
+		a.emit(ctx, t, EventSessionOpened, SourceCLI, nil)
+	}
+	return nil
 }
 
 func (a *App) open(ctx context.Context, t Task) error {

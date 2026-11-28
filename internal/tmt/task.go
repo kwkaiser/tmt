@@ -16,6 +16,7 @@ type Task struct {
 	Base    string
 	Branch  string
 	Session string
+	Parent  string
 	Prompt  string
 }
 
@@ -39,6 +40,8 @@ const (
 	StateBlocked  AgentState = "blocked"
 	StateFinished AgentState = "finished"
 )
+
+const EnvTask = "TMT_TASK"
 
 type TaskStatus struct {
 	State   AgentState

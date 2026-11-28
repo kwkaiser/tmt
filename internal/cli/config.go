@@ -9,7 +9,9 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
@@ -27,12 +29,94 @@ type backendConfig struct {
 	Agent         string
 	AgentCommands map[string]string
 	AgentDirs     map[string]string
+	Events        eventsConfig
+}
+
+type eventsConfig struct {
+	SegmentSize int64
+	MaxSize     int64
+	MaxAge      time.Duration
 }
 
 type fileConfig struct {
 	Agent  string            `yaml:"agent"`
 	Agents map[string]string `yaml:"agents"`
 	Dirs   map[string]string `yaml:"dirs"`
+	Events fileEvents        `yaml:"events"`
+}
+
+type fileEvents struct {
+	SegmentSize string `yaml:"segment_size"`
+	MaxSize     string `yaml:"max_size"`
+	MaxAge      string `yaml:"max_age"`
+}
+
+var defaultEvents = eventsConfig{
+	SegmentSize: 4 << 20,
+	MaxSize:     32 << 20,
+	MaxAge:      30 * 24 * time.Hour,
+}
+
+var sizeUnits = map[string]int64{
+	"": 1, "b": 1,
+	"k": 1 << 10, "kb": 1 << 10, "kib": 1 << 10,
+	"m": 1 << 20, "mb": 1 << 20, "mib": 1 << 20,
+	"g": 1 << 30, "gb": 1 << 30, "gib": 1 << 30,
+}
+
+func parseSize(s string) (int64, error) {
+	s = strings.TrimSpace(s)
+	i := strings.IndexFunc(s, func(r rune) bool { return (r < '0' || r > '9') && r != '.' })
+	num, unit := s, ""
+	if i >= 0 {
+		num, unit = s[:i], strings.ToLower(strings.TrimSpace(s[i:]))
+	}
+	mult, ok := sizeUnits[unit]
+	if !ok || num == "" {
+		return 0, fmt.Errorf("invalid size %q", s)
+	}
+	n, err := strconv.ParseFloat(num, 64)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("invalid size %q", s)
+	}
+	return int64(n * float64(mult)), nil
+}
+
+func parseAge(s string) (time.Duration, error) {
+	s = strings.TrimSpace(s)
+	if days, ok := strings.CutSuffix(s, "d"); ok {
+		n, err := strconv.ParseFloat(days, 64)
+		if err != nil || n < 0 {
+			return 0, fmt.Errorf("invalid age %q", s)
+		}
+		return time.Duration(n * float64(24*time.Hour)), nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil || d < 0 {
+		return 0, fmt.Errorf("invalid age %q", s)
+	}
+	return d, nil
+}
+
+func loadEvents(path string, fe fileEvents) (eventsConfig, error) {
+	ec := defaultEvents
+	var err error
+	if fe.SegmentSize != "" {
+		if ec.SegmentSize, err = parseSize(fe.SegmentSize); err != nil {
+			return ec, fmt.Errorf("%s: events.segment_size: %w", path, err)
+		}
+	}
+	if fe.MaxSize != "" {
+		if ec.MaxSize, err = parseSize(fe.MaxSize); err != nil {
+			return ec, fmt.Errorf("%s: events.max_size: %w", path, err)
+		}
+	}
+	if fe.MaxAge != "" {
+		if ec.MaxAge, err = parseAge(fe.MaxAge); err != nil {
+			return ec, fmt.Errorf("%s: events.max_age: %w", path, err)
+		}
+	}
+	return ec, nil
 }
 
 func envOr(getenv func(string) string, name, fallback string) string {
@@ -88,12 +172,7 @@ func checkAgent(name, where string) error {
 	return fmt.Errorf("%s: unknown agent %q (known: %s)", where, name, strings.Join(known, ", "))
 }
 
-func loadAgents(getenv func(string) string, readFile func(string) ([]byte, error)) (string, map[string]string, map[string]string, error) {
-	path := configPath(getenv)
-	fc, err := readFileConfig(path, readFile)
-	if err != nil {
-		return "", nil, nil, err
-	}
+func loadAgents(getenv func(string) string, path string, fc fileConfig) (string, map[string]string, map[string]string, error) {
 	commands := maps.Clone(defaultAgentCommands)
 	for name, cmd := range fc.Agents {
 		if err := checkAgent(name, path); err != nil {
@@ -146,7 +225,16 @@ func loadConfig(getenv func(string) string, executable func() (string, error), r
 			Dim:      envOr(getenv, "TMT_COLOR_DIM", "38;5;246"),
 		},
 	}
-	agent, commands, dirs, err := loadAgents(getenv, readFile)
+	path := configPath(getenv)
+	fc, err := readFileConfig(path, readFile)
+	if err != nil {
+		return tmt.Config{}, backendConfig{}, err
+	}
+	agent, commands, dirs, err := loadAgents(getenv, path, fc)
+	if err != nil {
+		return tmt.Config{}, backendConfig{}, err
+	}
+	events, err := loadEvents(path, fc.Events)
 	if err != nil {
 		return tmt.Config{}, backendConfig{}, err
 	}
@@ -156,6 +244,7 @@ func loadConfig(getenv func(string) string, executable func() (string, error), r
 		Agent:         agent,
 		AgentCommands: commands,
 		AgentDirs:     dirs,
+		Events:        events,
 	}
 	return cfg, backends, nil
 }

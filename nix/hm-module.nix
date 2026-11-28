@@ -114,6 +114,13 @@ in
         example = { "~/Documents/personal/website" = "codex"; };
         description = "Agent for tasks whose base is under the given directory (absolute or ~/-prefixed).";
       };
+
+      events = lib.mkOption {
+        type = lib.types.attrsOf lib.types.str;
+        default = { };
+        example = { max_size = "64MiB"; max_age = "14d"; };
+        description = "Event log retention: segment_size, max_size (0 disables the log) and max_age.";
+      };
     };
   };
 

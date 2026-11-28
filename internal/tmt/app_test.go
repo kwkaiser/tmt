@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"git.kwkaiser.io/kwkaiser/tmt/internal/eventlog"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/taskstore"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/tmt"
 )
@@ -202,15 +203,17 @@ func (f *fakeForge) MergedBranches(_ context.Context, r tmt.Repo) ([]tmt.MergedP
 }
 
 type env struct {
-	app    *tmt.App
-	root   string
-	base   string
-	store  *taskstore.Store
-	mux    *fakeMux
-	agent  *fakeAgent
-	git    *fakeGit
-	prompt *eofPrompt
-	out    *bytes.Buffer
+	app     *tmt.App
+	root    string
+	base    string
+	store   *taskstore.Store
+	mux     *fakeMux
+	agent   *fakeAgent
+	git     *fakeGit
+	prompt  *eofPrompt
+	out     *bytes.Buffer
+	events  *eventlog.Log
+	environ map[string]string
 }
 
 var fixedNow = time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
@@ -222,18 +225,20 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	e := &env{
-		root:   filepath.Join(dir, "tasks"),
-		base:   filepath.Join(dir, "work"),
-		mux:    &fakeMux{live: map[string]bool{}},
-		agent:  &fakeAgent{},
-		git:    &fakeGit{repos: map[string]*fakeRepo{}},
-		prompt: &eofPrompt{},
-		out:    &bytes.Buffer{},
+		root:    filepath.Join(dir, "tasks"),
+		base:    filepath.Join(dir, "work"),
+		mux:     &fakeMux{live: map[string]bool{}},
+		agent:   &fakeAgent{},
+		git:     &fakeGit{repos: map[string]*fakeRepo{}},
+		prompt:  &eofPrompt{},
+		out:     &bytes.Buffer{},
+		environ: map[string]string{},
 	}
 	if err := os.MkdirAll(e.base, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	e.store = taskstore.New(e.root)
+	e.events = eventlog.New(filepath.Join(e.root, ".tmt"))
 	e.app = &tmt.App{
 		Config: tmt.Config{Root: e.root, BranchPrefix: "u/me/", Self: "/bin/tmt"},
 		Tasks:  e.store,
@@ -248,6 +253,8 @@ func newEnv(t *testing.T) *env {
 		Out:    e.out,
 		Err:    &bytes.Buffer{},
 		Now:    func() time.Time { return fixedNow },
+		Events: e.events,
+		Getenv: func(k string) string { return e.environ[k] },
 	}
 	return e
 }
@@ -615,5 +622,140 @@ func TestNewRollsBackOnSessionError(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(e.root, "work", "work-login")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("task dir left behind: %v", err)
+	}
+}
+
+func (e *env) eventTypes(t *testing.T) []string {
+	t.Helper()
+	var got []string
+	if _, err := e.events.Read(context.Background(), 0, func(ev tmt.Event) error {
+		got = append(got, string(ev.Type)+":"+ev.Topic)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestLifecycleEvents(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	if err := e.app.New(ctx, tmt.NewOptions{Base: e.base, Topic: "login", Detach: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.app.Fill(ctx, "work-login", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.app.SetAgentStatus(ctx, tmt.StatusOptions{Topic: "work-login", State: tmt.StateFinished, Message: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.app.Done(ctx, tmt.DoneOptions{Topic: "work-login", Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"task.created:work-login",
+		"status.changed:work-login",
+		"session.opened:work-login",
+		"status.changed:work-login",
+		"task.ready:work-login",
+		"status.changed:work-login",
+		"status.changed:work-login",
+		"task.removed:work-login",
+	}
+	if got := e.eventTypes(t); !reflect.DeepEqual(got, want) {
+		t.Fatalf("events = %v\nwant %v", got, want)
+	}
+}
+
+func TestNewRecordsParent(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	if err := e.app.New(ctx, tmt.NewOptions{Base: e.base, Topic: "parent", Detach: true}); err != nil {
+		t.Fatal(err)
+	}
+	e.mux.current = "work-parent"
+	if err := e.app.New(ctx, tmt.NewOptions{Base: e.base, Topic: "child", Detach: true}); err != nil {
+		t.Fatal(err)
+	}
+	if p := e.task(t, "work-child").Parent; p != "work-parent" {
+		t.Fatalf("Parent = %q", p)
+	}
+	e.mux.current = ""
+	e.environ[tmt.EnvTask] = "work-parent"
+	if err := e.app.New(ctx, tmt.NewOptions{Base: e.base, Topic: "other", Detach: true}); err != nil {
+		t.Fatal(err)
+	}
+	if p := e.task(t, "work-other").Parent; p != "work-parent" {
+		t.Fatalf("Parent from env = %q", p)
+	}
+	if p := e.task(t, "work-parent").Parent; p != "" {
+		t.Fatalf("root Parent = %q", p)
+	}
+}
+
+func TestShowEventsFilters(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	for _, topic := range []string{"login", "signup"} {
+		if err := e.app.New(ctx, tmt.NewOptions{Base: e.base, Topic: topic, Detach: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lines := func(o tmt.EventsOptions) []tmt.Event {
+		t.Helper()
+		e.out.Reset()
+		o.JSON = true
+		if err := e.app.ShowEvents(ctx, o); err != nil {
+			t.Fatal(err)
+		}
+		var got []tmt.Event
+		for line := range strings.SplitSeq(strings.TrimSpace(e.out.String()), "\n") {
+			var ev tmt.Event
+			if err := json.Unmarshal([]byte(line), &ev); err != nil {
+				t.Fatalf("line %q: %v", line, err)
+			}
+			got = append(got, ev)
+		}
+		return got
+	}
+	got := lines(tmt.EventsOptions{Topics: []string{"work-signup"}, Types: []string{"task.*"}})
+	if len(got) != 1 || got[0].Type != tmt.EventTaskCreated || got[0].Topic != "work-signup" {
+		t.Fatalf("filtered = %+v", got)
+	}
+	all := lines(tmt.EventsOptions{})
+	got = lines(tmt.EventsOptions{Since: all[len(all)-2].Seq, HasSince: true})
+	if len(got) != 1 || got[0].Seq != all[len(all)-1].Seq {
+		t.Fatalf("since = %+v", got)
+	}
+}
+
+func TestWait(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	if err := e.app.New(ctx, tmt.NewOptions{Base: e.base, Topic: "login", Detach: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.app.Wait(ctx, tmt.WaitOptions{Topic: "work-login", Until: []string{"creating"}}); err != nil {
+		t.Fatalf("Wait on the current state = %v", err)
+	}
+	if err := e.app.Wait(ctx, tmt.WaitOptions{Topic: "work-login", Timeout: 50 * time.Millisecond}); !errors.Is(err, tmt.ErrTimeout) {
+		t.Fatalf("Wait = %v; want timeout", err)
+	}
+
+	e.out.Reset()
+	done := make(chan error, 1)
+	go func() { done <- e.app.Wait(ctx, tmt.WaitOptions{Topic: "work-login", Timeout: 5 * time.Second}) }()
+	time.Sleep(100 * time.Millisecond)
+	status := *e.app
+	status.Out = &bytes.Buffer{}
+	if err := status.SetAgentStatus(ctx, tmt.StatusOptions{Topic: "work-login", State: tmt.StateBlocked, Message: "need keys"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("Wait = %v", err)
+	}
+	var ev tmt.Event
+	if err := json.Unmarshal(e.out.Bytes(), &ev); err != nil || ev.Type != tmt.EventStatusChanged || ev.Data["state"] != "blocked" {
+		t.Fatalf("Wait printed %q (%v)", e.out.String(), err)
 	}
 }
