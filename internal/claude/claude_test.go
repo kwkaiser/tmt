@@ -402,3 +402,132 @@ func TestTrustFromConfigDirAlsoTrustsHome(t *testing.T) {
 		}
 	}
 }
+
+func writeSkill(t *testing.T, root, repo, name string) {
+	t.Helper()
+	writeFile(t, filepath.Join(root, repo, ".claude", "skills", name, "SKILL.md"), repo+"/"+name)
+}
+
+func readSkill(t *testing.T, dir, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, ".claude", "skills", name, "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestWriteContextLinksSkills(t *testing.T) {
+	dir := t.TempDir()
+	shared := t.TempDir()
+	writeSkill(t, dir, "a", "upkeep")
+	writeSkill(t, shared, "b", "deploy")
+	if err := os.Symlink(filepath.Join(shared, "b"), filepath.Join(dir, "b")); err != nil {
+		t.Fatal(err)
+	}
+	writeSkill(t, dir, ".hidden", "secret")
+	writeFile(t, filepath.Join(dir, "a", ".claude", "skills", "notes", "README.md"), "x")
+	writeFile(t, filepath.Join(dir, "a", ".claude", "skills", "loose.md"), "x")
+	if err := New("ccp").WriteContext(context.Background(), tmt.Task{Dir: dir, Topic: "foo"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"upkeep": "../../a/.claude/skills/upkeep",
+		"deploy": "../../b/.claude/skills/deploy",
+	} {
+		got, err := os.Readlink(filepath.Join(dir, ".claude", "skills", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Fatalf("%s -> %q; want %q", name, got, want)
+		}
+	}
+	if got := readSkill(t, dir, "deploy"); got != "b/deploy" {
+		t.Fatalf("deploy SKILL.md = %q", got)
+	}
+	entries, err := os.ReadDir(filepath.Join(dir, ".claude", "skills"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("skills = %v; want deploy, upkeep", entries)
+	}
+	writeFile(t, filepath.Join(dir, "a", ".claude", "skills", "upkeep", "SKILL.md"), "edited")
+	if got := readSkill(t, dir, "upkeep"); got != "edited" {
+		t.Fatalf("upkeep SKILL.md = %q; want edit reflected", got)
+	}
+}
+
+func TestWriteContextSkillCollisions(t *testing.T) {
+	dir := t.TempDir()
+	writeSkill(t, dir, "a", "dup")
+	writeSkill(t, dir, "b", "dup")
+	writeSkill(t, dir, "b", "mine")
+	writeFile(t, filepath.Join(dir, ".claude", "skills", "mine", "SKILL.md"), "local")
+	var warn strings.Builder
+	a := New("ccp")
+	a.Warn = &warn
+	if err := a.WriteContext(context.Background(), tmt.Task{Dir: dir, Topic: "foo"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := readSkill(t, dir, "dup"); got != "a/dup" {
+		t.Fatalf("dup SKILL.md = %q; want a/dup", got)
+	}
+	if got := readSkill(t, dir, "mine"); got != "local" {
+		t.Fatalf("mine SKILL.md = %q; want local dir kept", got)
+	}
+	for _, want := range []string{"skill dup from b shadowed by a", "not linking skill mine from b"} {
+		if !strings.Contains(warn.String(), want) {
+			t.Fatalf("warnings = %q; want %q", warn.String(), want)
+		}
+	}
+}
+
+func TestWriteContextPrunesSkills(t *testing.T) {
+	dir := t.TempDir()
+	writeSkill(t, dir, "a", "keep")
+	writeSkill(t, dir, "a", "gone")
+	writeFile(t, filepath.Join(dir, ".claude", "settings.local.json"), "{}")
+	a := New("ccp")
+	task := tmt.Task{Dir: dir, Topic: "foo"}
+	if err := a.WriteContext(context.Background(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	foreign := filepath.Join(dir, ".claude", "skills", "foreign")
+	if err := os.Symlink("/nowhere", foreign); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "a", ".claude", "skills", "gone")); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := a.WriteContext(context.Background(), task, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(dir, ".claude", "skills", "gone")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("lstat gone: %v; want not exist", err)
+	}
+	if got := readSkill(t, dir, "keep"); got != "a/keep" {
+		t.Fatalf("keep SKILL.md = %q", got)
+	}
+	if _, err := os.Lstat(foreign); err != nil {
+		t.Fatalf("foreign link removed: %v", err)
+	}
+	if err := os.Remove(foreign); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.WriteContext(context.Background(), task, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".claude", "skills")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("stat skills: %v; want not exist", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".claude", "settings.local.json")); err != nil {
+		t.Fatalf("settings.local.json: %v", err)
+	}
+}

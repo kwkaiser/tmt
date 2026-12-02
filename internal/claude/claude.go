@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -26,12 +27,13 @@ type Agent struct {
 	Cmd     string
 	Getenv  func(string) string
 	HomeDir func() (string, error)
+	Warn    io.Writer
 }
 
 var _ tmt.Agent = (*Agent)(nil)
 
 func New(command string) *Agent {
-	return &Agent{Cmd: command, Getenv: os.Getenv, HomeDir: os.UserHomeDir}
+	return &Agent{Cmd: command, Getenv: os.Getenv, HomeDir: os.UserHomeDir, Warn: os.Stderr}
 }
 
 const (
@@ -192,6 +194,13 @@ func (a *Agent) WriteContext(ctx context.Context, t tmt.Task, worktrees []string
 		return err
 	}
 	if err := writeMCP(t.Dir); err != nil {
+		return err
+	}
+	warn := a.Warn
+	if warn == nil {
+		warn = io.Discard
+	}
+	if err := writeSkills(t.Dir, warn); err != nil {
 		return err
 	}
 	return taskfiles.WriteEnvFiles(t.Dir)
