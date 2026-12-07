@@ -208,6 +208,13 @@ func (a *App) pickRepo(ctx context.Context, t Task) (bool, error) {
 	name := picked.Items[0].Key
 
 	if picked.Key == "ctrl-w" && name != rootWindow {
+		live, err := a.Mux.HasSession(ctx, t.Session)
+		if err != nil {
+			return false, err
+		}
+		if live {
+			return false, a.addInBackground(ctx, t, name)
+		}
 		if err := a.addRepo(ctx, t, name, nil); err != nil {
 			return false, err
 		}
@@ -221,6 +228,29 @@ func (a *App) pickRepo(ctx context.Context, t Task) (bool, error) {
 		dir = filepath.Join(t.Dir, name)
 	}
 	return false, a.Window(ctx, WindowOptions{Session: t.Session, Name: name, Dir: dir})
+}
+
+func (a *App) addInBackground(ctx context.Context, t Task, name string) error {
+	id, found, err := a.Mux.FindWindow(ctx, t.Session, name)
+	if err != nil {
+		return err
+	}
+	if !found {
+		if id, err = a.Mux.NewWindow(ctx, t.Session, Window{Name: name, Dir: t.Dir}); err != nil {
+			return err
+		}
+	}
+	pane, _, err := a.commandPane(ctx, id, found, t.Dir)
+	if err != nil {
+		return err
+	}
+	add := shellCommand([]string{a.Config.Self, "add", "-t", t.Topic, name})
+	command := exportPrefix(a.forwardedEnv()) + add + " && cd " + shellWord(filepath.Join(t.Dir, name))
+	if err := a.Mux.RunInPane(ctx, pane, command); err != nil {
+		return err
+	}
+	a.logf("adding %s in the background", name)
+	return nil
 }
 
 func (a *App) Preview(ctx context.Context, kind, dir, name string) error {
