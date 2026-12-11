@@ -10,7 +10,6 @@ import (
 type fake struct{ name string }
 
 func (f *fake) Name() string                                           { return f.name }
-func (f *fake) WriteHooks(context.Context, tmt.Task, string) error     { return nil }
 func (f *fake) Command(string, string) string                          { return f.name }
 func (f *fake) Trust(context.Context, string) error                    { return nil }
 func (f *fake) WriteContext(context.Context, tmt.Task, []string) error { return nil }

@@ -39,93 +39,15 @@ Every lifecycle command can run without a TTY:
 ```sh
 tmt new -d --prompt-file plan.md work auth api web   # create without attaching; the agent starts with the prompt
 tmt open -d --prompt "continue" work-auth            # restart a stopped session with a new prompt
-tmt ls --json -p                                     # tasks, repos, session up/down, agent status
-tmt status -t work-auth blocked "need API keys"      # record running|blocked|finished for ls --json
-tmt events -f --children --json                      # stream lifecycle events for tasks this one spawned
-tmt wait -t work-auth --until finished,blocked       # block until a child reports
-tmt send -t work-auth "rebase on main first"         # message a running agent
+tmt ls --json -p                                     # tasks, repos, session up/down, setup status
 tmt done -y work-auth                                # exit 2 instead of prompting when work is unpushed
 tmt gc -y                                            # clean up without confirming
 tmt close -y
 ```
 
-The prompt is passed to the agent command as its first argument and recorded under `## Initial prompt` in `CLAUDE.md`/`AGENTS.md`. Agent status starts as `creating`, becomes `running` once worktrees exist (or `blocked` if that fails), and is otherwise set with `tmt status`. A task created from inside another task's session (or with `TMT_TASK` set) records it as its `parent`.
+The prompt is passed to the agent command as its first argument and recorded under `## Initial prompt` in `CLAUDE.md`/`AGENTS.md`. Status starts as `creating`, becomes `running` once worktrees exist, or `blocked` with the error if that fails. The agent command runs with `TMT_TASK` and `TMT_DIR` set, plus the [runtime configuration](#configuration) of the tmt that started it.
 
-### Events
-
-Every state change tmt makes is appended to `$TMT_ROOT/.tmt/events.jsonl` as one JSON object per line (`v`, `seq`, `ts`, `type`, `topic`, `parent`, `source`, `data`):
-
-```sh
-tmt events                                               # everything retained
-tmt events -f --children --type status.changed --json    # stream a parent's children, e.g. under a Claude Code Monitor
-tmt events -f --since 1040 -t work-auth                  # resume after a sequence number
-tmt wait -t work-auth --until finished,blocked --timeout 30m   # prints the matching event; exit 124 on timeout, 3 if the task is removed
-tmt wait -t work-auth --until idle,waiting,exited    # or wait on the agent's activity
-```
-
-| Type | Data |
-| --- | --- |
-| `task.created` | `base`, `branch`, `session`, `dir`, `repos`, `has_prompt` |
-| `task.ready`, `task.failed` | `worktrees` or `error` once `__fill` finishes |
-| `repo.added` | `repo` |
-| `status.changed` | `state`, `prev`, `message`; `auto` when set from a permission prompt |
-| `session.opened`, `session.closed` | `cause` (`external`, `vanished`) when observed rather than done by tmt |
-| `agent.activity` | `activity` (`working`, `idle`, `waiting`, `exited`), `prev`, `reason` |
-| `commits.pushed` | `repo`, `branch`, `sha`, and `commits` or `first` |
-| `pr.changed` | `repo`, `branch`, `state`, `prev` |
-| `message.sent`, `message.delivered` | `id`, `from`, `via` (`context`, `stop_hook`, `inbox`) |
-| `task.removed` | `forced`, or `cause: rollback` |
-| `log.gap` | `requested`, `oldest`: `--since` predates what is retained |
-
-`-f` without `--since` starts at the end of the log.
-
-Events tmt doesn't cause itself (a session killed by hand, a `git push`, a PR merging, a task directory deleted) come from a reconciler that runs inside one `tmt events -f` or `tmt wait` at a time, elected by a lock in `$TMT_ROOT/.tmt/`. It checks sessions and remote branches every 5s and PR state every minute, and skips anything tmt already logged. `--type` takes a comma-separated list and a trailing `*` matches a prefix.
-
-The log rotates into sealed segments and deletes the oldest when they pass `max_size` or `max_age`, on rotation and on `tmt gc`. Current state lives in `.tmt-status`, so pruning never loses it.
-
-```yaml
-events:
-  segment_size: 4MiB
-  max_size: 32MiB   # 0 disables the log
-  max_age: 30d
-```
-
-### Messages
-
-```sh
-tmt send -t work-auth "also cover the signup form"   # queue a message; prompts the agent if it is idle
-tmt send -t work-auth --file notes.md --no-nudge     # queue only
-tmt inbox [--peek] [--json]                          # inside a task: read and acknowledge messages
-```
-
-Messages are files under `<task>/.tmt-inbox/`, logged as `message.sent` and `message.delivered`. They reach the agent through lifecycle hooks tmt writes into the task root (`.claude/settings.local.json` for claude, `.codex/hooks.json` for codex, merged with anything already there):
-
-| Hook | Effect |
-| --- | --- |
-| `SessionStart` | activity `idle`; pending messages are added as context |
-| `UserPromptSubmit` | activity `working`; pending messages are added as context |
-| `PostToolUse` | activity `working`; pending messages are added as context mid-turn |
-| `Notification` (claude), `PermissionRequest` (codex) | activity `waiting` on a permission or question prompt |
-| `Stop` | pending messages continue the turn; otherwise activity `idle` |
-| `SessionEnd` | activity `exited` |
-
-Activity shows in `tmt ls --json` and as `agent.activity` events. A permission prompt also sets a `running` task to `blocked` with `auto: true` and restores it once the agent continues; a state set with `tmt status` is never overridden. `tmt send` only types into the terminal when the agent is `idle` and its session is up, and then only a fixed line that makes the next `UserPromptSubmit` hook deliver the message. A working agent gets it at its next tool call or when its turn ends; a waiting one once it continues; an exited one when its session starts again. The agent command runs with `TMT_TASK` and `TMT_DIR` set so hooks find the task from any directory, plus the [runtime configuration](#configuration) of the tmt that started it, and codex is started with `-c 'project_root_markers=[".tmt"]' --dangerously-bypass-hook-trust` so it loads the task root's hooks without a git repo or a `/hooks` review.
-
-### User hooks
-
-```yaml
-hooks:
-  - on: status.changed
-    when: {state: [finished, blocked]}
-    run: terminal-notifier -title "tmt $TMT_TOPIC" -message "$TMT_STATE: $TMT_MESSAGE"
-  - on: [session.closed, task.failed]
-    notify: true          # herdr notification, or a tmux message on every client
-  - on: pr.changed
-    when: {state: MERGED}
-    run: tmt gc -y
-```
-
-`on` matches event types (a trailing `*` matches a prefix) and `when` matches `data` fields or `topic`/`parent`/`source`. The tmt process that records the event starts `run` detached with `sh -c` in the task directory, the event JSON on stdin and `TMT_EVENT`, `TMT_EVENT_TYPE`, `TMT_TOPIC`, `TMT_PARENT`, `TMT_STATE`, `TMT_ACTIVITY`, `TMT_MESSAGE`, `TMT_SEQ` and `TMT_DIR` in its environment. Output goes to `$TMT_ROOT/.tmt/hooks.log`. Events recorded from inside a hook don't trigger hooks again.
+tmt writes no agent lifecycle hooks; configure those in the agent's own settings.
 
 ## Task dev shell
 

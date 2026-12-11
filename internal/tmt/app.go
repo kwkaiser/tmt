@@ -55,8 +55,6 @@ type App struct {
 	Agents AgentSelector
 	Env    EnvTrust
 	Shell  DevShell
-	Events EventLog
-	Hooks  EventHooks
 	Out    io.Writer
 	Err    io.Writer
 	Now    func() time.Time
@@ -194,9 +192,6 @@ func (a *App) writeContext(ctx context.Context, t Task) error {
 	if err := a.agent(t).WriteContext(ctx, t, wts); err != nil {
 		return err
 	}
-	if err := a.agent(t).WriteHooks(ctx, t, a.Config.Self); err != nil {
-		return err
-	}
 	if err := a.Shell.Write(ctx, t); err != nil {
 		return err
 	}
@@ -273,9 +268,6 @@ func (a *App) ensureSession(ctx context.Context, t Task, command string) error {
 		if err := a.agent(t).Trust(ctx, t.Dir); err != nil {
 			return err
 		}
-		if err := a.agent(t).WriteHooks(ctx, t, a.Config.Self); err != nil {
-			return err
-		}
 	}
 	wts, err := a.worktrees(ctx, t)
 	if err != nil {
@@ -297,9 +289,6 @@ func (a *App) ensureSession(ctx context.Context, t Task, command string) error {
 		Windows:  windows,
 	}); err != nil {
 		return err
-	}
-	if !has {
-		a.emit(ctx, t, EventSessionOpened, SourceCLI, nil)
 	}
 	return nil
 }

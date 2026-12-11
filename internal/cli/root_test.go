@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -36,20 +35,6 @@ func (f *fakeApp) Add(_ context.Context, topic string, repos []string) error {
 }
 func (f *fakeApp) Open(_ context.Context, o tmt.OpenOptions) error { return f.record("Open", o) }
 func (f *fakeApp) Ls(_ context.Context, o tmt.LsOptions) error     { return f.record("Ls", o) }
-func (f *fakeApp) SetAgentStatus(_ context.Context, o tmt.StatusOptions) error {
-	return f.record("SetAgentStatus", o)
-}
-func (f *fakeApp) ShowEvents(_ context.Context, o tmt.EventsOptions) error {
-	return f.record("ShowEvents", o)
-}
-func (f *fakeApp) Wait(_ context.Context, o tmt.WaitOptions) error { return f.record("Wait", o) }
-func (f *fakeApp) Send(_ context.Context, o tmt.SendOptions) error { return f.record("Send", o) }
-func (f *fakeApp) ShowInbox(_ context.Context, o tmt.InboxOptions) error {
-	return f.record("ShowInbox", o)
-}
-func (f *fakeApp) Hook(_ context.Context, agent, event string, _ io.Reader) error {
-	return f.record("Hook", agent, event)
-}
 func (f *fakeApp) Fresh(_ context.Context, query string) error     { return f.record("Fresh", query) }
 func (f *fakeApp) Done(_ context.Context, o tmt.DoneOptions) error { return f.record("Done", o) }
 func (f *fakeApp) Close(_ context.Context, yes bool) error         { return f.record("Close", yes) }
@@ -114,8 +99,6 @@ func TestDispatch(t *testing.T) {
 		{[]string{"ls", "-p"}, call{"Ls", []any{tmt.LsOptions{PR: true}}}},
 		{[]string{"ls", "--json"}, call{"Ls", []any{tmt.LsOptions{JSON: true}}}},
 		{[]string{"ls", "--json", "-p"}, call{"Ls", []any{tmt.LsOptions{PR: true, JSON: true}}}},
-		{[]string{"status", "finished"}, call{"SetAgentStatus", []any{tmt.StatusOptions{State: tmt.StateFinished}}}},
-		{[]string{"status", "-t", "web-login", "blocked", "need", "review"}, call{"SetAgentStatus", []any{tmt.StatusOptions{Topic: "web-login", State: tmt.StateBlocked, Message: "need review"}}}},
 		{[]string{"fresh"}, call{"Fresh", []any{""}}},
 		{[]string{"fresh", "~/src"}, call{"Fresh", []any{"~/src"}}},
 		{[]string{"done"}, call{"Done", []any{tmt.DoneOptions{}}}},
@@ -164,7 +147,6 @@ func TestArgErrors(t *testing.T) {
 		{[]string{"add", "-t", "login"}, "tmt: usage: tmt add [-t topic] <repo...>\n"},
 		{[]string{"open", "a", "b"}, "tmt: usage: tmt open [-d] [--prompt text | --prompt-file path] [topic]\n"},
 		{[]string{"ls", "x"}, "tmt: usage: tmt ls [-p] [--json]\n"},
-		{[]string{"status"}, "tmt: usage: tmt status [-t topic] <running|blocked|finished> [message...]\n"},
 		{[]string{"fresh", "a", "b"}, "tmt: usage: tmt fresh [base]\n"},
 		{[]string{"done", "a", "b"}, "tmt: usage: tmt done [-f] [-y] [topic]\n"},
 		{[]string{"done", "a", "-f", "b"}, "tmt: usage: tmt done [-f] [-y] [topic]\n"},
@@ -267,7 +249,7 @@ func TestHelp(t *testing.T) {
 			t.Fatalf("%v: built app for help", args)
 		}
 	}
-	for _, sub := range []string{"create", "new", "add", "open", "ls", "status", "fresh", "done", "close", "gc", "pick", "switch", "window"} {
+	for _, sub := range []string{"create", "new", "add", "open", "ls", "fresh", "done", "close", "gc", "pick", "switch", "window"} {
 		if !strings.Contains(usage, "tmt "+sub) {
 			t.Errorf("usage missing %s", sub)
 		}

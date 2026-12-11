@@ -58,7 +58,6 @@ func (a *App) create(ctx context.Context, o NewOptions) (t Task, err error) {
 		Base:    base,
 		Branch:  branch,
 		Session: name,
-		Parent:  a.parentTopic(ctx),
 		Prompt:  o.Prompt,
 	}
 	if _, err := os.Lstat(t.Dir); err == nil {
@@ -74,15 +73,6 @@ func (a *App) create(ctx context.Context, o NewOptions) (t Task, err error) {
 			a.rollback(context.WithoutCancel(ctx), created, nil)
 		}
 	}()
-	a.emit(ctx, t, EventTaskCreated, SourceCLI, map[string]any{
-		"base":       t.Base,
-		"branch":     t.Branch,
-		"session":    t.Session,
-		"dir":        t.Dir,
-		"repos":      repos,
-		"has_prompt": t.Prompt != "",
-	})
-
 	a.recordStatus(ctx, t, StateCreating, "")
 	for _, r := range repos {
 		if err := os.Mkdir(filepath.Join(t.Dir, r), 0o755); err != nil {
@@ -120,13 +110,10 @@ func (a *App) Fill(ctx context.Context, topic string, repos []string) (string, e
 	if err := a.fill(ctx, t, repos); err != nil {
 		ctx := context.WithoutCancel(ctx)
 		a.setStatus(ctx, MuxBlocked, err.Error())
-		a.emit(ctx, t, EventTaskFailed, SourceCLI, map[string]any{"error": err.Error()})
 		a.recordStatus(ctx, t, StateBlocked, err.Error())
 		return "", err
 	}
 	a.setStatus(ctx, MuxReady, "")
-	wts, _ := a.worktrees(ctx, t)
-	a.emit(ctx, t, EventTaskReady, SourceCLI, map[string]any{"worktrees": wts})
 	a.recordStatus(ctx, t, StateRunning, "")
 	return a.agentCommand(t, true), nil
 }
@@ -176,8 +163,6 @@ func (a *App) rollback(ctx context.Context, t Task, created []createdBranch) {
 	if wts, err := a.worktrees(ctx, t); err == nil && len(wts) == 0 {
 		if err := a.Tasks.Remove(ctx, t); err != nil {
 			a.warnf("%v", err)
-		} else {
-			a.emit(ctx, t, EventTaskRemoved, SourceCLI, map[string]any{"cause": "rollback"})
 		}
 	}
 }
@@ -194,7 +179,6 @@ func (a *App) Add(ctx context.Context, topic string, repos []string) error {
 		if err := a.addRepo(ctx, t, r, nil); err != nil {
 			return err
 		}
-		a.emit(ctx, t, EventRepoAdded, SourceCLI, map[string]any{"repo": r})
 	}
 	return a.writeContext(ctx, t)
 }

@@ -102,7 +102,6 @@ func (a *App) removeTask(ctx context.Context, t Task, o removeOptions) error {
 	if err := a.Tasks.Remove(ctx, t); err != nil {
 		return err
 	}
-	a.emit(ctx, t, EventTaskRemoved, SourceCLI, map[string]any{"forced": o.force})
 	return a.Mux.KillSession(ctx, t.Session)
 }
 

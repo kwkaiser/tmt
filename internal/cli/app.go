@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 
@@ -11,7 +10,6 @@ import (
 	"git.kwkaiser.io/kwkaiser/tmt/internal/codex"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/devshell"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/direnv"
-	"git.kwkaiser.io/kwkaiser/tmt/internal/eventlog"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/forge"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/fzf"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/gitcli"
@@ -20,7 +18,6 @@ import (
 	"git.kwkaiser.io/kwkaiser/tmt/internal/taskstore"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/tmt"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/trash"
-	"git.kwkaiser.io/kwkaiser/tmt/internal/userhooks"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/zoxide"
 )
 
@@ -50,21 +47,6 @@ func newApp() (app, func() error, error) {
 		Shell:  devshell.New(),
 		Out:    os.Stdout,
 		Err:    os.Stderr,
-	}
-	if bc.Events.MaxSize > 0 {
-		log := eventlog.New(filepath.Join(cfg.Root, ".tmt"))
-		log.SegmentSize = bc.Events.SegmentSize
-		log.MaxSize = bc.Events.MaxSize
-		log.MaxAge = bc.Events.MaxAge
-		a.Events = log
-		if len(bc.Hooks) > 0 {
-			a.Hooks = &userhooks.Runner{
-				Rules:  bc.Hooks,
-				Dir:    log.Dir,
-				Notify: m.Notify,
-				Warn:   func(format string, args ...any) { fmt.Fprintf(os.Stderr, "tmt: "+format+"\n", args...) },
-			}
-		}
 	}
 	return a, p.Close, nil
 }

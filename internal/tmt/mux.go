@@ -46,7 +46,6 @@ type Mux interface {
 	Attach(ctx context.Context, name string) error
 	KillSession(ctx context.Context, name string) error
 	SetStatus(ctx context.Context, s MuxStatus, msg string) error
-	Notify(ctx context.Context, title, body string) error
 
 	FindWindow(ctx context.Context, session, name string) (WindowID, bool, error)
 	NewWindow(ctx context.Context, session string, w Window) (WindowID, error)
