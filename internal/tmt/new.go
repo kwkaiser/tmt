@@ -13,12 +13,13 @@ import (
 var topicPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 type NewOptions struct {
-	Base   string
-	Topic  string
-	Branch string
-	Repos  []string
-	Prompt string
-	Detach bool
+	Base     string
+	Topic    string
+	Branch   string
+	Repos    []string
+	Prompt   string
+	Detach   bool
+	Headless bool
 }
 
 func (a *App) New(ctx context.Context, o NewOptions) error {
@@ -68,9 +69,10 @@ func (a *App) create(ctx context.Context, o NewOptions) (t Task, err error) {
 		return Task{}, err
 	}
 	created := t
+	var branches []createdBranch
 	defer func() {
 		if err != nil {
-			a.rollback(context.WithoutCancel(ctx), created, nil)
+			a.rollback(context.WithoutCancel(ctx), created, branches)
 		}
 	}()
 	a.recordStatus(ctx, t, StateCreating, "")
@@ -81,6 +83,18 @@ func (a *App) create(ctx context.Context, o NewOptions) (t Task, err error) {
 	}
 	if _, err := a.Tasks.LinkMissing(ctx, t); err != nil {
 		return Task{}, err
+	}
+	if o.Headless {
+		for _, r := range repos {
+			if err := a.addRepo(ctx, t, r, &branches); err != nil {
+				return Task{}, err
+			}
+		}
+		if err := a.writeContext(ctx, t); err != nil {
+			return Task{}, err
+		}
+		a.recordStatus(ctx, t, StateRunning, "")
+		return t, nil
 	}
 	if err := a.ensureSession(ctx, t, a.fillCommand(t, repos)); err != nil {
 		return Task{}, err

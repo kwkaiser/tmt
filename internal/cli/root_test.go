@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -48,6 +49,20 @@ func (f *fakeApp) Create(context.Context) error { return f.record("Create") }
 func (f *fakeApp) Fill(_ context.Context, topic string, repos []string) (string, error) {
 	return "ccp", f.record("Fill", topic, repos)
 }
+func (f *fakeApp) AgentWorktree(_ context.Context, in io.Reader, out io.Writer) error {
+	data, _ := io.ReadAll(in)
+	fmt.Fprintln(out, "/t/agent")
+	return f.record("AgentWorktree", string(data))
+}
+func (f *fakeApp) AgentStart(_ context.Context, in io.Reader, _ io.Writer) error {
+	data, _ := io.ReadAll(in)
+	return f.record("AgentStart", string(data))
+}
+func (f *fakeApp) AgentStop(_ context.Context, in io.Reader) error {
+	data, _ := io.ReadAll(in)
+	return f.record("AgentStop", string(data))
+}
+func (f *fakeApp) Follow(_ context.Context, path string) error { return f.record("Follow", path) }
 func (f *fakeApp) Preview(_ context.Context, kind, dir, name string) error {
 	return f.record("Preview", kind, dir, name)
 }
@@ -341,5 +356,48 @@ func TestFillErrorSkipsExec(t *testing.T) {
 	h := execute(t, &fakeApp{err: errors.New("boom")}, "_fill", "web-login", "api")
 	if h.runCode != 1 || called {
 		t.Fatalf("code = %d, exec called = %v", h.runCode, called)
+	}
+}
+
+func executeStdin(t *testing.T, f *fakeApp, stdin string, args ...string) *harness {
+	t.Helper()
+	h := &harness{app: f}
+	cmd := newRootCmd(func() (app, func() error, error) {
+		h.builds++
+		return f, func() error { h.closed++; return nil }, nil
+	})
+	cmd.SetIn(strings.NewReader(stdin))
+	cmd.SetOut(&h.stdout)
+	cmd.SetErr(&h.stderr)
+	h.runCode = run(context.Background(), cmd, args, &h.stderr)
+	return h
+}
+
+func TestAgentHooks(t *testing.T) {
+	h := executeStdin(t, &fakeApp{}, `{"name":"agent-1"}`, "__worktree")
+	if h.runCode != 0 || h.stdout.String() != "/t/agent\n" {
+		t.Fatalf("code = %d, stdout = %q", h.runCode, h.stdout.String())
+	}
+	if want := []call{{"AgentWorktree", []any{`{"name":"agent-1"}`}}}; !reflect.DeepEqual(h.app.calls, want) {
+		t.Fatalf("calls = %#v", h.app.calls)
+	}
+
+	h = executeStdin(t, &fakeApp{err: errors.New("no mux")}, `{"agent_id":"1"}`, "__subagent", "start")
+	if h.runCode != 0 || h.stderr.String() != "tmt: no mux\n" {
+		t.Fatalf("start code = %d, stderr = %q", h.runCode, h.stderr.String())
+	}
+
+	h = executeStdin(t, &fakeApp{}, `{"agent_id":"1"}`, "__subagent", "stop")
+	if want := []call{{"AgentStop", []any{`{"agent_id":"1"}`}}}; h.runCode != 0 || !reflect.DeepEqual(h.app.calls, want) {
+		t.Fatalf("stop code = %d, calls = %#v", h.runCode, h.app.calls)
+	}
+
+	if h := execute(t, &fakeApp{}, "__subagent", "bogus"); h.runCode != 1 {
+		t.Fatalf("bogus code = %d", h.runCode)
+	}
+
+	h = execute(t, &fakeApp{}, "__follow", "/t/a.jsonl")
+	if want := []call{{"Follow", []any{"/t/a.jsonl"}}}; h.runCode != 0 || !reflect.DeepEqual(h.app.calls, want) {
+		t.Fatalf("follow code = %d, calls = %#v", h.runCode, h.app.calls)
 	}
 }

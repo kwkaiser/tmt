@@ -32,12 +32,15 @@ func (t *Tmux) bin() string {
 	return t.Bin
 }
 
-func (t *Tmux) inside() bool {
-	getenv := t.Getenv
-	if getenv == nil {
-		getenv = os.Getenv
+func (t *Tmux) getenv(key string) string {
+	if t.Getenv == nil {
+		return os.Getenv(key)
 	}
-	return getenv("TMUX") != ""
+	return t.Getenv(key)
+}
+
+func (t *Tmux) inside() bool {
+	return t.getenv("TMUX") != ""
 }
 
 func (t *Tmux) run(ctx context.Context, args ...string) (string, error) {
@@ -82,6 +85,18 @@ func (t *Tmux) CurrentSession(ctx context.Context) (string, error) {
 		return strings.TrimSpace(out), nil
 	}
 	return "", nil
+}
+
+func (t *Tmux) PaneSession(ctx context.Context) (string, error) {
+	pane := t.getenv("TMUX_PANE")
+	if pane == "" {
+		return "", nil
+	}
+	out, err := t.run(ctx, "display-message", "-p", "-t", pane, "#{session_name}")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
 }
 
 func (t *Tmux) HasSession(ctx context.Context, name string) (bool, error) {

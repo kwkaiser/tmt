@@ -49,6 +49,18 @@ The prompt is passed to the agent command as its first argument and recorded und
 
 tmt writes no agent lifecycle hooks; configure those in the agent's own settings.
 
+### Claude Code subagents
+
+Three hidden commands back Claude Code hooks, so subagents get tmt tasks and a window you can jump to:
+
+| Hook | Command | Effect |
+| --- | --- | --- |
+| `WorktreeCreate` | `tmt __worktree` | for a subagent spawned with `isolation: "worktree"`, creates a headless task `<base>-agent-<id>` with the parent task's worktrees (or the repo containing `cwd`) and prints its directory |
+| `SubagentStart` | `tmt __subagent start` | opens an unfocused window `agent-<id>` in the parent's mux session that follows the subagent's transcript; for its own task, adds the task context and a `direnv exec` hint as `additionalContext` |
+| `SubagentStop` | `tmt __subagent stop` | closes that window and removes the subagent's task if it is safe to, keeping any with changes or commits |
+
+`Explore` and `Plan` subagents are skipped. A kept task can be opened interactively with `tmt open`.
+
 ## Task dev shell
 
 Repos whose `flake.nix` defines a `devShell` are combined into `<task>/.tmt-flake`, with every repo following the newest locked `nixpkgs`. The task `.envrc` loads it via `use flake`, refreshing `.tmt-flake/flake.lock` only when a repo's `flake.nix`/`flake.lock` is newer than it, repeats each repo's `dotenv`/`dotenv_if_exists` lines, and is `direnv allow`ed; the root agent window runs under `direnv exec`. Each allowed `.envrc` (task root and new worktrees) is warmed with a detached `direnv exec <dir> true` so the dev shell is cached before a shell opens. Conflicting tools resolve to a single version; open a repo's own window for its exact toolchain.
