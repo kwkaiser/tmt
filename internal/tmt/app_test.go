@@ -18,6 +18,7 @@ import (
 
 type fakeMux struct {
 	current  string
+	pane     string
 	live     map[string]bool
 	ensured  []tmt.Session
 	attached []string
@@ -29,9 +30,12 @@ type fakeMux struct {
 	splits   []string
 	ran      map[tmt.PaneID]string
 	focused  []string
+
+	killedWindows []string
 }
 
 func (m *fakeMux) CurrentSession(context.Context) (string, error) { return m.current, nil }
+func (m *fakeMux) PaneSession(context.Context) (string, error)    { return m.pane, nil }
 func (m *fakeMux) HasSession(_ context.Context, name string) (bool, error) {
 	return m.live[name], nil
 }
@@ -77,7 +81,10 @@ func (m *fakeMux) SelectWindow(_ context.Context, id tmt.WindowID) error {
 	m.focused = append(m.focused, string(id))
 	return nil
 }
-func (m *fakeMux) KillWindow(context.Context, tmt.WindowID) error { return nil }
+func (m *fakeMux) KillWindow(_ context.Context, id tmt.WindowID) error {
+	m.killedWindows = append(m.killedWindows, string(id))
+	return nil
+}
 func (m *fakeMux) Panes(_ context.Context, id tmt.WindowID) ([]tmt.Pane, error) {
 	return m.panes[id], nil
 }

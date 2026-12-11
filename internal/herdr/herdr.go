@@ -47,6 +47,14 @@ type pane struct {
 	TabID string `json:"tab_id"`
 }
 
+type paneGot struct {
+	Result struct {
+		Pane struct {
+			WorkspaceID string `json:"workspace_id"`
+		} `json:"pane"`
+	} `json:"result"`
+}
+
 type paneList struct {
 	Result struct {
 		Panes []pane `json:"panes"`
@@ -254,6 +262,18 @@ func (h *Herdr) CurrentSession(ctx context.Context) (string, error) {
 		return "", err
 	}
 	return focusedLabel(ws), nil
+}
+
+func (h *Herdr) PaneSession(ctx context.Context) (string, error) {
+	pane := h.getenv("HERDR_PANE_ID")
+	if pane == "" {
+		return "", nil
+	}
+	var g paneGot
+	if err := h.call(ctx, &g, "pane.get", map[string]string{"pane_id": pane}); err != nil {
+		return "", err
+	}
+	return g.Result.Pane.WorkspaceID, nil
 }
 
 func (h *Herdr) HasSession(ctx context.Context, name string) (bool, error) {

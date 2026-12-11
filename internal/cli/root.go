@@ -50,6 +50,10 @@ type app interface {
 	Window(ctx context.Context, o tmt.WindowOptions) error
 	Create(ctx context.Context) error
 	Fill(ctx context.Context, topic string, repos []string) (string, error)
+	AgentWorktree(ctx context.Context, in io.Reader, out io.Writer) error
+	AgentStart(ctx context.Context, in io.Reader, out io.Writer) error
+	AgentStop(ctx context.Context, in io.Reader) error
+	Follow(ctx context.Context, path string) error
 	Preview(ctx context.Context, kind, dir, name string) error
 	Complete(ctx context.Context, kind, arg string) error
 }
@@ -252,6 +256,43 @@ func newRootCmd(build factory) *cobra.Command {
 	fillCmd.Aliases = []string{"_fill"}
 	fillCmd.DisableFlagParsing = true
 	root.AddCommand(fillCmd)
+
+	worktreeCmd := &cobra.Command{
+		Use:    "__worktree",
+		Hidden: true,
+		Args:   cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return with(func(ctx context.Context, a app, _ []string) error {
+				return a.AgentWorktree(ctx, cmd.InOrStdin(), cmd.OutOrStdout())
+			})(cmd, args)
+		},
+	}
+	root.AddCommand(worktreeCmd)
+
+	subagentCmd := &cobra.Command{
+		Use:       "__subagent <start|stop>",
+		Hidden:    true,
+		Args:      cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs),
+		ValidArgs: []string{"start", "stop"},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			err := with(func(ctx context.Context, a app, args []string) error {
+				if args[0] == "start" {
+					return a.AgentStart(ctx, cmd.InOrStdin(), cmd.OutOrStdout())
+				}
+				return a.AgentStop(ctx, cmd.InOrStdin())
+			})(cmd, args)
+			if err != nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "tmt: %v\n", err)
+			}
+			return nil
+		},
+	}
+	root.AddCommand(subagentCmd)
+
+	followCmd := sub("__follow <transcript>", "", 1, 1,
+		func(ctx context.Context, a app, args []string) error { return a.Follow(ctx, args[0]) })
+	followCmd.Hidden = true
+	root.AddCommand(followCmd)
 
 	previewCmd := sub("__preview <kind> <dir> [name]", "", 2, 3,
 		func(ctx context.Context, a app, args []string) error {
