@@ -15,11 +15,6 @@ type retiree struct {
 }
 
 func (a *App) GC(ctx context.Context, yes bool) error {
-	if a.Events != nil {
-		if err := a.Events.Prune(ctx); err != nil {
-			a.warnf("could not prune the event log: %v", err)
-		}
-	}
 	refs, err := a.taskBranches(ctx)
 	if err != nil {
 		return err

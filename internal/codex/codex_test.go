@@ -116,10 +116,10 @@ func TestWriteAndReadContext(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "CLAUDE.md")); !os.IsNotExist(err) {
 		t.Fatalf("CLAUDE.md should not exist: %v", err)
 	}
-	if got, want := a.Command(dir, ""), "(set -a && . ./.env.mcp && set +a && exec codex"+hookFlags+")"; got != want {
+	if got, want := a.Command(dir, ""), "(set -a && . ./.env.mcp && set +a && exec codex)"; got != want {
 		t.Fatalf("Command = %q; want %q", got, want)
 	}
-	if got, want := a.Command(dir, "/t/p"), "(set -a && . ./.env.mcp && set +a && exec codex"+hookFlags+` "$(cat '/t/p')")`; got != want {
+	if got, want := a.Command(dir, "/t/p"), `(set -a && . ./.env.mcp && set +a && exec codex "$(cat '/t/p')")`; got != want {
 		t.Fatalf("Command = %q; want %q", got, want)
 	}
 }

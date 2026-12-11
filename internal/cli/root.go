@@ -23,11 +23,6 @@ const usage = `usage:
   tmt add [-t topic] <repo...>
   tmt open [-d] [--prompt text | --prompt-file path] [topic]
   tmt ls [-p] [--json]
-  tmt status [-t topic] <running|blocked|finished> [message...]
-  tmt events [-f] [--json] [-t topic] [--children] [--type type] [--since seq]
-  tmt wait [-t topic] [--until state,...] [--timeout duration]
-  tmt send -t topic [--from topic] [--no-nudge] [--file path | message...]
-  tmt inbox [-t topic] [--peek] [--json]
   tmt fresh [base]
   tmt done [-f] [-y] [topic]
   tmt close [-y]
@@ -46,12 +41,6 @@ type app interface {
 	Add(ctx context.Context, topic string, repos []string) error
 	Open(ctx context.Context, o tmt.OpenOptions) error
 	Ls(ctx context.Context, o tmt.LsOptions) error
-	SetAgentStatus(ctx context.Context, o tmt.StatusOptions) error
-	ShowEvents(ctx context.Context, o tmt.EventsOptions) error
-	Wait(ctx context.Context, o tmt.WaitOptions) error
-	Send(ctx context.Context, o tmt.SendOptions) error
-	ShowInbox(ctx context.Context, o tmt.InboxOptions) error
-	Hook(ctx context.Context, agent, event string, stdin io.Reader) error
 	Fresh(ctx context.Context, query string) error
 	Done(ctx context.Context, o tmt.DoneOptions) error
 	Close(ctx context.Context, yes bool) error
@@ -209,67 +198,6 @@ func newRootCmd(build factory) *cobra.Command {
 	lsCmd.Flags().BoolVar(&ls.JSON, "json", false, "print tasks as JSON")
 	root.AddCommand(lsCmd)
 
-	var statusTopic string
-	statusCmd := sub("status [-t topic] <running|blocked|finished> [message...]", "record the agent status of a task", 1, -1,
-		func(ctx context.Context, a app, args []string) error {
-			return a.SetAgentStatus(ctx, tmt.StatusOptions{Topic: statusTopic, State: tmt.AgentState(args[0]), Message: strings.Join(args[1:], " ")})
-		})
-	statusCmd.Flags().StringVarP(&statusTopic, "topic", "t", "", "task topic")
-	root.AddCommand(statusCmd)
-
-	var events tmt.EventsOptions
-	eventsCmd := sub("events [-f] [--json] [-t topic] [--children] [--type type] [--since seq]", "print or follow the task event log", 0, 0,
-		func(ctx context.Context, a app, _ []string) error { return a.ShowEvents(ctx, events) })
-	eventsCmd.Flags().BoolVarP(&events.Follow, "follow", "f", false, "keep printing new events; starts at the end unless --since is given")
-	eventsCmd.Flags().BoolVar(&events.JSON, "json", false, "print one JSON event per line")
-	eventsCmd.Flags().StringSliceVarP(&events.Topics, "topic", "t", nil, "only events for these tasks")
-	eventsCmd.Flags().BoolVar(&events.Children, "children", false, "only events for tasks spawned from the current task")
-	eventsCmd.Flags().StringSliceVar(&events.Types, "type", nil, "only these event types; a trailing * matches a prefix")
-	eventsCmd.Flags().Uint64Var(&events.Since, "since", 0, "only events after this sequence number")
-	eventsCmd.PreRun = func(cmd *cobra.Command, _ []string) { events.HasSince = cmd.Flags().Changed("since") }
-	root.AddCommand(eventsCmd)
-
-	var wait tmt.WaitOptions
-	waitCmd := sub("wait [-t topic] [--until state,...] [--timeout duration]", "block until a task reaches a state or activity", 0, 0,
-		func(ctx context.Context, a app, _ []string) error { return a.Wait(ctx, wait) })
-	waitCmd.Flags().StringVarP(&wait.Topic, "topic", "t", "", "task topic")
-	waitCmd.Flags().StringSliceVar(&wait.Until, "until", nil, "states or activities to wait for, or removed (default finished,blocked)")
-	waitCmd.Flags().DurationVar(&wait.Timeout, "timeout", 0, "give up after this long and exit 124")
-	root.AddCommand(waitCmd)
-
-	var send tmt.SendOptions
-	var sendFile promptFlags
-	sendCmd := sub("send -t topic [--from topic] [--no-nudge] [--file path | message...]", "queue a message for a task's agent and prompt it if idle", 0, -1,
-		func(ctx context.Context, a app, args []string) error {
-			o := send
-			text, err := sendFile.read()
-			if err != nil {
-				return err
-			}
-			if text != "" && len(args) > 0 {
-				return errors.New("pass a message or --file, not both")
-			}
-			if text == "" {
-				text = strings.Join(args, " ")
-			}
-			o.Text = text
-			return a.Send(ctx, o)
-		})
-	sendCmd.Flags().StringVarP(&send.Topic, "topic", "t", "", "task to message")
-	sendCmd.Flags().StringVar(&send.From, "from", "", "sender (defaults to the current task)")
-	sendCmd.Flags().BoolVar(&send.NoNudge, "no-nudge", false, "only queue the message; never type into the agent")
-	sendCmd.Flags().StringVar(&sendFile.file, "file", "", "read the message from a file, or - for stdin")
-	sendCmd.PreRun = func(cmd *cobra.Command, _ []string) { sendFile.stdin = cmd.InOrStdin() }
-	root.AddCommand(sendCmd)
-
-	var inbox tmt.InboxOptions
-	inboxCmd := sub("inbox [-t topic] [--peek] [--json]", "print and acknowledge messages sent to a task", 0, 0,
-		func(ctx context.Context, a app, _ []string) error { return a.ShowInbox(ctx, inbox) })
-	inboxCmd.Flags().StringVarP(&inbox.Topic, "topic", "t", "", "task topic")
-	inboxCmd.Flags().BoolVar(&inbox.Peek, "peek", false, "show pending messages without acknowledging them")
-	inboxCmd.Flags().BoolVar(&inbox.JSON, "json", false, "print messages as JSON")
-	root.AddCommand(inboxCmd)
-
 	root.AddCommand(sub("fresh [base]", "fetch and fast-forward the default branch of every repo in a base", 0, 1,
 		func(ctx context.Context, a app, args []string) error { return a.Fresh(ctx, arg(args, 0)) }))
 
@@ -325,24 +253,6 @@ func newRootCmd(build factory) *cobra.Command {
 	fillCmd.DisableFlagParsing = true
 	root.AddCommand(fillCmd)
 
-	hookCmd := &cobra.Command{
-		Use:                "__hook <agent> <event>",
-		Aliases:            []string{"_hook"},
-		Hidden:             true,
-		DisableFlagParsing: true,
-		Args:               argsBetween(2, 2, "__hook <agent> <event>"),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			err := with(func(ctx context.Context, a app, args []string) error {
-				return a.Hook(ctx, args[0], args[1], cmd.InOrStdin())
-			})(cmd, args)
-			if err != nil {
-				fmt.Fprintf(cmd.ErrOrStderr(), "tmt: %v\n", err)
-			}
-			return nil
-		},
-	}
-	root.AddCommand(hookCmd)
-
 	previewCmd := sub("__preview <kind> <dir> [name]", "", 2, 3,
 		func(ctx context.Context, a app, args []string) error {
 			return a.Preview(ctx, args[0], args[1], arg(args, 2))
@@ -374,13 +284,8 @@ func run(ctx context.Context, cmd *cobra.Command, args []string, stderr io.Write
 		return 1
 	}
 	fmt.Fprintf(stderr, "tmt: %v\n", err)
-	switch {
-	case errors.Is(err, tmt.ErrUnsafe):
+	if errors.Is(err, tmt.ErrUnsafe) {
 		return 2
-	case errors.Is(err, tmt.ErrTaskRemoved):
-		return 3
-	case errors.Is(err, tmt.ErrTimeout):
-		return 124
 	}
 	return 1
 }

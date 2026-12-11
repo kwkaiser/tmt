@@ -16,7 +16,6 @@ type Task struct {
 	Base    string
 	Branch  string
 	Session string
-	Parent  string
 	Prompt  string
 }
 
@@ -38,16 +37,6 @@ const (
 	StateCreating AgentState = "creating"
 	StateRunning  AgentState = "running"
 	StateBlocked  AgentState = "blocked"
-	StateFinished AgentState = "finished"
-)
-
-type Activity string
-
-const (
-	ActivityWorking Activity = "working"
-	ActivityIdle    Activity = "idle"
-	ActivityWaiting Activity = "waiting"
-	ActivityExited  Activity = "exited"
 )
 
 const (
@@ -56,20 +45,9 @@ const (
 )
 
 type TaskStatus struct {
-	State          AgentState
-	Message        string
-	Updated        time.Time
-	Auto           bool
-	Activity       Activity
-	ActivityReason string
-	ActivityAt     time.Time
-}
-
-type Message struct {
-	ID   string    `json:"id"`
-	From string    `json:"from,omitempty"`
-	Sent time.Time `json:"sent"`
-	Text string    `json:"text"`
+	State   AgentState
+	Message string
+	Updated time.Time
 }
 
 type TaskStore interface {
@@ -84,10 +62,6 @@ type TaskStore interface {
 	Link(ctx context.Context, t Task, repo string) error
 	Unlink(ctx context.Context, t Task, repo string) error
 	LinkMissing(ctx context.Context, t Task) ([]string, error)
-
-	Send(ctx context.Context, t Task, m Message) (Message, error)
-	Inbox(ctx context.Context, t Task) ([]Message, error)
-	ClaimInbox(ctx context.Context, t Task) ([]Message, error)
 
 	SetPrompt(ctx context.Context, t Task, prompt string) error
 	SetStatus(ctx context.Context, t Task, s TaskStatus) error

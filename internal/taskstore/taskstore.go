@@ -159,16 +159,6 @@ func (s *Store) SetStatus(ctx context.Context, t tmt.Task, st tmt.TaskStatus) er
 		fmt.Fprintf(&b, "updated=%s\n", st.Updated.UTC().Format(time.RFC3339))
 	}
 	fmt.Fprintf(&b, "message=%s\n", strings.Join(strings.Fields(st.Message), " "))
-	if st.Auto {
-		b.WriteString("auto=true\n")
-	}
-	if st.Activity != "" {
-		fmt.Fprintf(&b, "activity=%s\n", st.Activity)
-		if st.ActivityReason != "" {
-			fmt.Fprintf(&b, "activity_reason=%s\n", strings.Join(strings.Fields(st.ActivityReason), " "))
-		}
-		fmt.Fprintf(&b, "activity_at=%s\n", st.ActivityAt.UTC().Format(time.RFC3339))
-	}
 	return taskfiles.WriteAtomic(filepath.Join(t.Dir, statusFile), b.Bytes(), 0o644)
 }
 
@@ -196,19 +186,9 @@ func (s *Store) Status(ctx context.Context, t tmt.Task) (tmt.TaskStatus, bool, e
 			if ts, err := time.Parse(time.RFC3339, value); err == nil {
 				st.Updated = ts
 			}
-		case "auto":
-			st.Auto = value == "true"
-		case "activity":
-			st.Activity = tmt.Activity(value)
-		case "activity_reason":
-			st.ActivityReason = value
-		case "activity_at":
-			if ts, err := time.Parse(time.RFC3339, value); err == nil {
-				st.ActivityAt = ts
-			}
 		}
 	}
-	return st, st.State != "" || st.Activity != "", nil
+	return st, st.State != "", nil
 }
 
 func (s *Store) Remove(ctx context.Context, t tmt.Task) error {
@@ -347,8 +327,6 @@ func decode(data []byte) tmt.Task {
 			t.Branch = value
 		case "session":
 			t.Session = value
-		case "parent":
-			t.Parent = value
 		}
 	}
 	return t
@@ -360,8 +338,5 @@ func encode(t tmt.Task) []byte {
 	fmt.Fprintf(&b, "base=%s\n", t.Base)
 	fmt.Fprintf(&b, "branch=%s\n", t.Branch)
 	fmt.Fprintf(&b, "session=%s\n", t.Session)
-	if t.Parent != "" {
-		fmt.Fprintf(&b, "parent=%s\n", t.Parent)
-	}
 	return b.Bytes()
 }

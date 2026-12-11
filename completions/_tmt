@@ -22,11 +22,6 @@ _tmt() {
     'add:turn repos in a task into worktrees'
     'open:open the tmux session for a task'
     'ls:list tasks and worktree status'
-    'status:record the agent status of a task'
-    'events:print or follow the task event log'
-    'wait:block until a task reaches a state'
-    'send:queue a message for a task agent and prompt it if idle'
-    'inbox:print and acknowledge messages sent to a task'
     'fresh:fetch and fast-forward the default branch of every repo in a base'
     'done:remove a task and its worktrees'
     'close:close the current session, running tmt done if it belongs to a task'
@@ -76,41 +71,6 @@ _tmt() {
         '-C[directory for a new window or pane]:directory:_directories' \
         '1:window name: ' \
         '*::command:_normal'
-      ;;
-    status)
-      _arguments -s \
-        '-t[task]:task:_tmt_tasks' \
-        '1:state:(running blocked finished)' \
-        '*:message: '
-      ;;
-    events)
-      _arguments -s \
-        '(-f --follow)'{-f,--follow}'[keep printing new events]' \
-        '--json[print one JSON event per line]' \
-        '*'{-t,--topic}'[only events for this task]:task:_tmt_tasks' \
-        '--children[only tasks spawned from the current task]' \
-        '*--type[only these event types]:type:(task.created task.ready task.failed task.removed repo.added status.changed session.opened agent.activity message.sent message.delivered session.closed commits.pushed pr.changed)' \
-        '--since[only events after this sequence number]:seq: '
-      ;;
-    wait)
-      _arguments -s \
-        '-t[task]:task:_tmt_tasks' \
-        '--until[states]:until:_values -s , state creating running blocked finished working idle waiting exited removed' \
-        '--timeout[give up after this long]:duration: '
-      ;;
-    send)
-      _arguments -s \
-        '-t[task]:task:_tmt_tasks' \
-        '--from[sender]:task:_tmt_tasks' \
-        '--no-nudge[only queue the message]' \
-        '--file[read the message from a file]:file:_files' \
-        '*:message: '
-      ;;
-    inbox)
-      _arguments -s \
-        '-t[task]:task:_tmt_tasks' \
-        '--peek[do not acknowledge]' \
-        '--json[print messages as JSON]'
       ;;
     done)
       _arguments -s \
