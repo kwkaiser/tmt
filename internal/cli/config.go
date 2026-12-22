@@ -17,7 +17,7 @@ import (
 )
 
 var defaultAgentCommands = map[string]string{
-	"claude": "ccp",
+	"claude": "claude",
 	"codex":  "codex",
 }
 
@@ -26,13 +26,11 @@ type backendConfig struct {
 	Popup         bool
 	Agent         string
 	AgentCommands map[string]string
-	AgentDirs     map[string]string
 }
 
 type fileConfig struct {
 	Agent  string            `yaml:"agent"`
 	Agents map[string]string `yaml:"agents"`
-	Dirs   map[string]string `yaml:"dirs"`
 }
 
 func envOr(getenv func(string) string, name, fallback string) string {
@@ -70,16 +68,6 @@ func readFileConfig(path string, readFile func(string) ([]byte, error)) (fileCon
 	return fc, nil
 }
 
-func expandHome(home, path string) string {
-	if path == "~" {
-		return home
-	}
-	if rest, ok := strings.CutPrefix(path, "~/"); ok {
-		return filepath.Join(home, rest)
-	}
-	return path
-}
-
 func checkAgent(name, where string) error {
 	if _, ok := defaultAgentCommands[name]; ok {
 		return nil
@@ -88,11 +76,11 @@ func checkAgent(name, where string) error {
 	return fmt.Errorf("%s: unknown agent %q (known: %s)", where, name, strings.Join(known, ", "))
 }
 
-func loadAgents(getenv func(string) string, path string, fc fileConfig) (string, map[string]string, map[string]string, error) {
+func loadAgents(getenv func(string) string, path string, fc fileConfig) (string, map[string]string, error) {
 	commands := maps.Clone(defaultAgentCommands)
 	for name, cmd := range fc.Agents {
 		if err := checkAgent(name, path); err != nil {
-			return "", nil, nil, err
+			return "", nil, err
 		}
 		if cmd != "" {
 			commands[name] = cmd
@@ -107,20 +95,9 @@ func loadAgents(getenv func(string) string, path string, fc fileConfig) (string,
 	}
 	agent = envOr(getenv, "TMT_AGENT", agent)
 	if err := checkAgent(agent, "default agent"); err != nil {
-		return "", nil, nil, err
+		return "", nil, err
 	}
-	dirs := make(map[string]string, len(fc.Dirs))
-	for dir, name := range fc.Dirs {
-		if err := checkAgent(name, path); err != nil {
-			return "", nil, nil, err
-		}
-		abs := expandHome(getenv("HOME"), dir)
-		if !filepath.IsAbs(abs) {
-			return "", nil, nil, fmt.Errorf("%s: dir %q must be absolute or start with ~/", path, dir)
-		}
-		dirs[filepath.Clean(abs)] = name
-	}
-	return agent, commands, dirs, nil
+	return agent, commands, nil
 }
 
 func loadConfig(getenv func(string) string, executable func() (string, error), readFile func(string) ([]byte, error)) (tmt.Config, backendConfig, error) {
@@ -146,7 +123,7 @@ func loadConfig(getenv func(string) string, executable func() (string, error), r
 	if err != nil {
 		return tmt.Config{}, backendConfig{}, err
 	}
-	agent, commands, dirs, err := loadAgents(getenv, path, fc)
+	agent, commands, err := loadAgents(getenv, path, fc)
 	if err != nil {
 		return tmt.Config{}, backendConfig{}, err
 	}
@@ -155,7 +132,6 @@ func loadConfig(getenv func(string) string, executable func() (string, error), r
 		Popup:         getenv("TMT_POPUP") != "",
 		Agent:         agent,
 		AgentCommands: commands,
-		AgentDirs:     dirs,
 	}
 	return cfg, backends, nil
 }

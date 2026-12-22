@@ -122,7 +122,6 @@ func (f *fakeAgent) WriteContext(_ context.Context, t tmt.Task, _ []string) erro
 	return nil
 }
 func (f *fakeAgent) ReadContext(context.Context, tmt.Task) (string, error) { return "", nil }
-func (f *fakeAgent) For(string) tmt.Agent                                  { return f }
 
 type noEnv struct{}
 
@@ -253,7 +252,7 @@ func newEnv(t *testing.T) *env {
 		Mux:    e.mux,
 		Prompt: e.prompt,
 		Trash:  noTrash{},
-		Agents: e.agent,
+		Agent:  e.agent,
 		Env:    noEnv{},
 		Shell:  noEnv{},
 		Out:    e.out,

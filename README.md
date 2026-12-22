@@ -81,8 +81,7 @@ The flake exports `homeModules.default` (also `homeManagerModules.default`), whi
     environment.TMT_BRANCH_PREFIX = "me/";
     settings = {
       agent = "claude";
-      agents.claude = "ccpm";
-      dirs."~/Documents/personal/website" = "codex";
+      agents.claude = "claude --dangerously-skip-permissions";
     };
   };
 }
@@ -105,13 +104,11 @@ Commands tmt starts in a session (the `__fill` step, the agent, and `tmt window`
 
 ### Agents
 
-The task root window runs a coding agent: `claude` (writes `CLAUDE.md` and `.mcp.json`, and links each repo's `.claude/skills/<name>` into `<task>/.claude/skills/<name>`) or `codex` (writes `AGENTS.md` and trusts the task in `$CODEX_HOME/config.toml`). Skill links are relative (`../../<repo>/.claude/skills/<name>`) so edits in a worktree show up immediately; read-only symlinked repos contribute too. Repos are scanned alphabetically and the first skill of a name wins, with a warning for the rest; existing files, directories and other symlinks in `<task>/.claude/skills` are left alone, and links tmt made are pruned when their skill disappears. The task root is not a git repo, so none of this affects dirty checks. Pick the default, override commands, and map bases to agents in `config.yaml`; the longest matching `dirs` prefix of a task's base wins.
+The task root window runs a coding agent: `claude` (writes `CLAUDE.md` and `.mcp.json`, and links each repo's `.claude/skills/<name>` into `<task>/.claude/skills/<name>`) or `codex` (writes `AGENTS.md` and trusts the task in `$CODEX_HOME/config.toml`). Skill links are relative (`../../<repo>/.claude/skills/<name>`) so edits in a worktree show up immediately; read-only symlinked repos contribute too. Repos are scanned alphabetically and the first skill of a name wins, with a warning for the rest; existing files, directories and other symlinks in `<task>/.claude/skills` are left alone, and links tmt made are pruned when their skill disappears. The task root is not a git repo, so none of this affects dirty checks. Pick the agent and override its command in `config.yaml`; every task uses that agent.
 
 ```yaml
 agent: claude
 agents:
-  claude: ccpm
+  claude: claude --dangerously-skip-permissions
   codex: codex --dangerously-bypass-approvals-and-sandbox
-dirs:
-  ~/Documents/personal/website: codex
 ```

@@ -137,7 +137,7 @@ func (a *App) AgentStart(ctx context.Context, in io.Reader, out io.Writer) error
 }
 
 func (a *App) agentContext(ctx context.Context, t Task) (string, error) {
-	text, err := a.agent(t).ReadContext(ctx, t)
+	text, err := a.Agent.ReadContext(ctx, t)
 	if err != nil {
 		return "", err
 	}

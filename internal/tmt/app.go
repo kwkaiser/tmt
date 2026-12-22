@@ -52,7 +52,7 @@ type App struct {
 	Cloner Cloner
 	Trash  Trash
 	Dirs   DirIndex
-	Agents AgentSelector
+	Agent  Agent
 	Env    EnvTrust
 	Shell  DevShell
 	Out    io.Writer
@@ -189,7 +189,7 @@ func (a *App) writeContext(ctx context.Context, t Task) error {
 	if err != nil {
 		return err
 	}
-	if err := a.agent(t).WriteContext(ctx, t, wts); err != nil {
+	if err := a.Agent.WriteContext(ctx, t, wts); err != nil {
 		return err
 	}
 	if err := a.Shell.Write(ctx, t); err != nil {
@@ -208,7 +208,7 @@ func (a *App) agentCommand(t Task, withPrompt bool) string {
 		promptFile = filepath.Join(t.Dir, PromptFile)
 	}
 	env := exportPrefix(append([]string{EnvTask + "=" + shellQuote(t.Topic), EnvDir + "=" + shellQuote(t.Dir)}, a.forwardedEnv()...))
-	return a.Env.Wrap(t.Dir, env+a.agent(t).Command(t.Dir, promptFile))
+	return a.Env.Wrap(t.Dir, env+a.Agent.Command(t.Dir, promptFile))
 }
 
 var (
@@ -265,7 +265,7 @@ func (a *App) ensureSession(ctx context.Context, t Task, command string) error {
 		return err
 	}
 	if !has {
-		if err := a.agent(t).Trust(ctx, t.Dir); err != nil {
+		if err := a.Agent.Trust(ctx, t.Dir); err != nil {
 			return err
 		}
 	}
@@ -298,8 +298,4 @@ func (a *App) open(ctx context.Context, t Task) error {
 		return err
 	}
 	return a.Mux.Attach(ctx, t.Session)
-}
-
-func (a *App) agent(t Task) Agent {
-	return a.Agents.For(t.Base)
 }
