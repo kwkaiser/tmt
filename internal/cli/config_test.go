@@ -40,8 +40,7 @@ func TestConfigDefaults(t *testing.T) {
 	}
 	wantBackends := backendConfig{
 		Agent:         "claude",
-		AgentCommands: map[string]string{"claude": "ccp", "codex": "codex"},
-		AgentDirs:     map[string]string{},
+		AgentCommands: map[string]string{"claude": "claude", "codex": "codex"},
 	}
 	if want := wantBackends; !reflect.DeepEqual(backends, want) {
 		t.Fatalf("backends = %#v; want %#v", backends, want)
@@ -88,7 +87,6 @@ func TestConfigEnv(t *testing.T) {
 		Popup:         true,
 		Agent:         "codex",
 		AgentCommands: map[string]string{"claude": "claude --resume", "codex": "codex"},
-		AgentDirs:     map[string]string{},
 	}
 	if !reflect.DeepEqual(backends, wantBackends) {
 		t.Fatalf("backends = %#v; want %#v", backends, wantBackends)
@@ -115,10 +113,7 @@ func TestConfigFileAgents(t *testing.T) {
 	read := files(map[string]string{"/home/k/.config/tmt/config.yaml": `
 agent: codex
 agents:
-  claude: ccpm
-dirs:
-  ~/work: claude
-  /srv/code/: codex
+  claude: agent --harness claude
 `})
 	_, backends, err := loadConfig(env(map[string]string{"HOME": "/home/k"}), executable, read)
 	if err != nil {
@@ -126,8 +121,7 @@ dirs:
 	}
 	want := backendConfig{
 		Agent:         "codex",
-		AgentCommands: map[string]string{"claude": "ccpm", "codex": "codex"},
-		AgentDirs:     map[string]string{"/home/k/work": "claude", "/srv/code": "codex"},
+		AgentCommands: map[string]string{"claude": "agent --harness claude", "codex": "codex"},
 	}
 	if !reflect.DeepEqual(backends, want) {
 		t.Fatalf("backends = %#v; want %#v", backends, want)
@@ -168,8 +162,7 @@ func TestConfigFileErrors(t *testing.T) {
 	for name, body := range map[string]string{
 		"unknown default": "agent: aider\n",
 		"unknown command": "agents:\n  aider: aider\n",
-		"unknown dir":     "dirs:\n  /x: aider\n",
-		"relative dir":    "dirs:\n  work: codex\n",
+		"removed dirs":    "dirs:\n  /x: codex\n",
 		"unknown field":   "agnet: codex\n",
 	} {
 		read := files(map[string]string{"/home/k/.config/tmt/config.yaml": body})

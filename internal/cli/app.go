@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.kwkaiser.io/kwkaiser/tmt/internal/agents"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/claude"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/clone"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/codex"
@@ -42,7 +41,7 @@ func newApp() (app, func() error, error) {
 		Cloner: clone.New(),
 		Trash:  trash.New(filepath.Join(cfg.Root, ".trash")),
 		Dirs:   zoxide.New(),
-		Agents: newAgents(bc),
+		Agent:  newAgent(bc),
 		Env:    direnv.New(),
 		Shell:  devshell.New(),
 		Out:    os.Stdout,
@@ -51,14 +50,11 @@ func newApp() (app, func() error, error) {
 	return a, p.Close, nil
 }
 
-func newAgents(bc backendConfig) *agents.Selector {
-	byName := map[string]tmt.Agent{
-		"claude": claude.New(bc.AgentCommands["claude"]),
-		"codex":  codex.New(bc.AgentCommands["codex"]),
+func newAgent(bc backendConfig) tmt.Agent {
+	switch bc.Agent {
+	case codex.Name:
+		return codex.New(bc.AgentCommands[codex.Name])
+	default:
+		return claude.New(bc.AgentCommands[claude.Name])
 	}
-	var rules []agents.Rule
-	for dir, name := range bc.AgentDirs {
-		rules = append(rules, agents.Rule{Dir: dir, Agent: byName[name]})
-	}
-	return agents.New(byName[bc.Agent], rules)
 }

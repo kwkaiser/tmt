@@ -6,7 +6,7 @@ let
   agentType = lib.types.enum [ "claude" "codex" ];
   yaml = pkgs.formats.yaml { };
 
-  settings = lib.filterAttrs (_: v: v != null && v != { } && v != [ ]) cfg.settings;
+  settings = lib.filterAttrs (_: v: v != null && v != { } && v != [ ]) { inherit (cfg.settings) agent agents; };
 
   stylixEnv =
     let
@@ -45,6 +45,12 @@ let
     };
 in
 {
+  imports = [
+    (lib.mkRemovedOptionModule [ "programs" "tmt" "settings" "dirs" ] ''
+      tmt no longer picks an agent per directory; choose the harness in the agent command instead.
+    '')
+  ];
+
   options.programs.tmt = {
     enable = lib.mkEnableOption "tmt, a multi-repo worktree tool";
 
@@ -104,15 +110,8 @@ in
       agents = lib.mkOption {
         type = lib.types.attrsOf lib.types.str;
         default = { };
-        example = { claude = "ccpm"; codex = "codex --dangerously-bypass-approvals-and-sandbox"; };
+        example = { claude = "claude --dangerously-skip-permissions"; codex = "codex --dangerously-bypass-approvals-and-sandbox"; };
         description = "Command tmt runs for each agent.";
-      };
-
-      dirs = lib.mkOption {
-        type = lib.types.attrsOf agentType;
-        default = { };
-        example = { "~/Documents/personal/website" = "codex"; };
-        description = "Agent for tasks whose base is under the given directory (absolute or ~/-prefixed).";
       };
     };
   };
