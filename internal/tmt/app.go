@@ -214,7 +214,18 @@ func (a *App) agentCommand(t Task, withPrompt bool) string {
 var (
 	forwardedPathVars = []string{"TMT_ROOT", "TMT_CONFIG"}
 	forwardedVars     = []string{"TMT_BRANCH_PREFIX", "TMT_CLONE", "TMT_AGENT", "TMT_CLAUDE_COMMAND", "TMT_MUX"}
+	fillVars          = []string{"TMT_AGENT_COMMAND", "TMT_AGENT_ARGS"}
 )
+
+func (a *App) fillEnv() []string {
+	env := a.forwardedEnv()
+	for _, k := range fillVars {
+		if v := a.getenv(k); v != "" {
+			env = append(env, k+"="+shellQuote(v))
+		}
+	}
+	return env
+}
 
 func (a *App) forwardedEnv() []string {
 	var env []string

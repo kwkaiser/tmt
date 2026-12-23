@@ -156,11 +156,11 @@ func TestArgErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"new"}, "tmt: usage: tmt new [-d] [-B branch] [--prompt text | --prompt-file path] <base> <topic> [repo...]\n"},
-		{[]string{"new", "web"}, "tmt: usage: tmt new [-d] [-B branch] [--prompt text | --prompt-file path] <base> <topic> [repo...]\n"},
+		{[]string{"new"}, "tmt: usage: tmt new [-d] [-B branch] [--agent name] [--agent-args args] [--prompt text | --prompt-file path] <base> <topic> [repo...]\n"},
+		{[]string{"new", "web"}, "tmt: usage: tmt new [-d] [-B branch] [--agent name] [--agent-args args] [--prompt text | --prompt-file path] <base> <topic> [repo...]\n"},
 		{[]string{"add"}, "tmt: usage: tmt add [-t topic] <repo...>\n"},
 		{[]string{"add", "-t", "login"}, "tmt: usage: tmt add [-t topic] <repo...>\n"},
-		{[]string{"open", "a", "b"}, "tmt: usage: tmt open [-d] [--prompt text | --prompt-file path] [topic]\n"},
+		{[]string{"open", "a", "b"}, "tmt: usage: tmt open [-d] [--agent name] [--agent-args args] [--prompt text | --prompt-file path] [topic]\n"},
 		{[]string{"ls", "x"}, "tmt: usage: tmt ls [-p] [--json]\n"},
 		{[]string{"fresh", "a", "b"}, "tmt: usage: tmt fresh [base]\n"},
 		{[]string{"done", "a", "b"}, "tmt: usage: tmt done [-f] [-y] [topic]\n"},
@@ -399,5 +399,56 @@ func TestAgentHooks(t *testing.T) {
 	h = execute(t, &fakeApp{}, "__follow", "/t/a.jsonl")
 	if want := []call{{"Follow", []any{"/t/a.jsonl"}}}; h.runCode != 0 || !reflect.DeepEqual(h.app.calls, want) {
 		t.Fatalf("follow code = %d, calls = %#v", h.runCode, h.app.calls)
+	}
+}
+
+func fakeEnv(t *testing.T, initial map[string]string) map[string]string {
+	t.Helper()
+	m := initial
+	oldSet, oldUnset := setenv, unsetenv
+	setenv = func(k, v string) error { m[k] = v; return nil }
+	unsetenv = func(k string) error { delete(m, k); return nil }
+	t.Cleanup(func() { setenv, unsetenv = oldSet, oldUnset })
+	return m
+}
+
+func TestAgentFlags(t *testing.T) {
+	cases := []struct {
+		args    []string
+		initial map[string]string
+		want    map[string]string
+	}{
+		{[]string{"new", "web", "login"}, map[string]string{"TMT_AGENT_ARGS": "--x"}, map[string]string{"TMT_AGENT_ARGS": "--x"}},
+		{[]string{"new", "--agent", "opencode", "--agent-args", "--model opencode/big-pickle", "web", "login"},
+			map[string]string{"TMT_AGENT_COMMAND": "old"},
+			map[string]string{"TMT_AGENT": "opencode", "TMT_AGENT_ARGS": "--model opencode/big-pickle"}},
+		{[]string{"new", "--agent", "claude", "web", "login"},
+			map[string]string{"TMT_AGENT_ARGS": "--model haiku", "TMT_AGENT_COMMAND": "old"},
+			map[string]string{"TMT_AGENT": "claude"}},
+		{[]string{"open", "--agent-args", "--model opus", "login"}, map[string]string{"TMT_AGENT": "codex"},
+			map[string]string{"TMT_AGENT": "codex", "TMT_AGENT_ARGS": "--model opus"}},
+	}
+	for _, c := range cases {
+		t.Run(strings.Join(c.args, " "), func(t *testing.T) {
+			got := fakeEnv(t, c.initial)
+			h := execute(t, &fakeApp{}, c.args...)
+			if h.runCode != 0 {
+				t.Fatalf("code = %d; stderr %q", h.runCode, h.stderr.String())
+			}
+			if !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("env = %v; want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestAgentFlagRejectsUnknown(t *testing.T) {
+	got := fakeEnv(t, map[string]string{})
+	h := execute(t, &fakeApp{}, "new", "--agent", "aider", "web", "login")
+	if h.runCode != 1 || h.builds != 0 || len(got) != 0 {
+		t.Fatalf("code = %d builds = %d env = %v", h.runCode, h.builds, got)
+	}
+	if !strings.Contains(h.stderr.String(), `--agent: unknown agent "aider" (known: claude, codex, opencode)`) {
+		t.Fatalf("stderr = %q", h.stderr.String())
 	}
 }
