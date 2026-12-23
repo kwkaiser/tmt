@@ -331,7 +331,11 @@ func newRootCmd(build factory) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return json.NewEncoder(cmd.OutOrStdout()).Encode(t)
+				out := struct {
+					Dir   string `json:"dir"`
+					Topic string `json:"topic"`
+				}{Dir: t.Dir, Topic: t.Topic}
+				return json.NewEncoder(cmd.OutOrStdout()).Encode(out)
 			})(cmd, args)
 		},
 	}

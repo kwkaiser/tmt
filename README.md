@@ -61,6 +61,10 @@ Three hidden commands back Claude Code hooks, so subagents get tmt tasks and a w
 
 `Explore` and `Plan` subagents are skipped. A kept task can be opened interactively with `tmt open`.
 
+### OpenCode forks
+
+The `tmt-fork` OpenCode plugin calls `tmt __fork --dir <location>` from the session fork hook. It creates a headless task whose worktrees branch from the parent task's branch (or, outside a task, from the repo containing the directory), moves the forked session to the new task directory, and opens that task's session with `agent --session <id>`. Forking a task branch increments its `-<n>` suffix (e.g. `login-1` to `login-2`); outside a task the topic is `<repo>-fork`. Passing a topic as `tmt __fork <topic>` overrides the topic.
+
 ## Task dev shell
 
 Repos whose `flake.nix` defines a `devShell` are combined into `<task>/.tmt-flake`, with every repo following the newest locked `nixpkgs`. The task `.envrc` loads it via `use flake`, refreshing `.tmt-flake/flake.lock` only when a repo's `flake.nix`/`flake.lock` is newer than it, repeats each repo's `dotenv`/`dotenv_if_exists` lines, and is `direnv allow`ed; the root agent window runs under `direnv exec`. Each allowed `.envrc` (task root and new worktrees) is warmed with a detached `direnv exec <dir> true` so the dev shell is cached before a shell opens. Conflicting tools resolve to a single version; open a repo's own window for its exact toolchain.
