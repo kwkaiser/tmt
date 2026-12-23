@@ -20,6 +20,7 @@ type NewOptions struct {
 	Prompt   string
 	Detach   bool
 	Headless bool
+	Start    string
 }
 
 func (a *App) New(ctx context.Context, o NewOptions) error {
@@ -86,7 +87,7 @@ func (a *App) create(ctx context.Context, o NewOptions) (t Task, err error) {
 	}
 	if o.Headless {
 		for _, r := range repos {
-			if err := a.addRepo(ctx, t, r, &branches); err != nil {
+			if err := a.addRepo(ctx, t, r, &branches, o.Start); err != nil {
 				return Task{}, err
 			}
 		}
@@ -144,7 +145,7 @@ func (a *App) fill(ctx context.Context, t Task, repos []string) (err error) {
 	}
 	for _, r := range repos {
 		a.setStatus(ctx, MuxWorking, "creating worktree "+r)
-		if err := a.addRepo(ctx, t, r, &created); err != nil {
+		if err := a.addRepo(ctx, t, r, &created, ""); err != nil {
 			return err
 		}
 	}
@@ -190,7 +191,7 @@ func (a *App) Add(ctx context.Context, topic string, repos []string) error {
 		return err
 	}
 	for _, r := range repos {
-		if err := a.addRepo(ctx, t, r, nil); err != nil {
+		if err := a.addRepo(ctx, t, r, nil, ""); err != nil {
 			return err
 		}
 	}

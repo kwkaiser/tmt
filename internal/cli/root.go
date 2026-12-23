@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -44,6 +45,7 @@ type app interface {
 	Ls(ctx context.Context, o tmt.LsOptions) error
 	Fresh(ctx context.Context, query string) error
 	Done(ctx context.Context, o tmt.DoneOptions) error
+	Fork(ctx context.Context, o tmt.ForkOptions) (tmt.Task, error)
 	Close(ctx context.Context, yes bool) error
 	GC(ctx context.Context, yes bool) error
 	Pick(ctx context.Context) error
@@ -317,6 +319,24 @@ func newRootCmd(build factory) *cobra.Command {
 		func(ctx context.Context, a app, args []string) error { return a.Follow(ctx, args[0]) })
 	followCmd.Hidden = true
 	root.AddCommand(followCmd)
+
+	var forkDir string
+	forkCmd := &cobra.Command{
+		Use:    "__fork [--dir dir] [topic]",
+		Hidden: true,
+		Args:   argsBetween(0, 1, "__fork [topic]"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return with(func(ctx context.Context, a app, _ []string) error {
+				t, err := a.Fork(ctx, tmt.ForkOptions{Dir: forkDir, Topic: arg(args, 0)})
+				if err != nil {
+					return err
+				}
+				return json.NewEncoder(cmd.OutOrStdout()).Encode(t)
+			})(cmd, args)
+		},
+	}
+	forkCmd.Flags().StringVar(&forkDir, "dir", "", "directory inside the task to fork")
+	root.AddCommand(forkCmd)
 
 	previewCmd := sub("__preview <kind> <dir> [name]", "", 2, 3,
 		func(ctx context.Context, a app, args []string) error {

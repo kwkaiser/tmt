@@ -38,10 +38,14 @@ func (f *fakeApp) Open(_ context.Context, o tmt.OpenOptions) error { return f.re
 func (f *fakeApp) Ls(_ context.Context, o tmt.LsOptions) error     { return f.record("Ls", o) }
 func (f *fakeApp) Fresh(_ context.Context, query string) error     { return f.record("Fresh", query) }
 func (f *fakeApp) Done(_ context.Context, o tmt.DoneOptions) error { return f.record("Done", o) }
-func (f *fakeApp) Close(_ context.Context, yes bool) error         { return f.record("Close", yes) }
-func (f *fakeApp) GC(_ context.Context, yes bool) error            { return f.record("GC", yes) }
-func (f *fakeApp) Pick(context.Context) error                      { return f.record("Pick") }
-func (f *fakeApp) Switch(context.Context) error                    { return f.record("Switch") }
+func (f *fakeApp) Fork(_ context.Context, o tmt.ForkOptions) (tmt.Task, error) {
+	err := f.record("Fork", o)
+	return tmt.Task{Dir: "/t/fork", Topic: "fork-2"}, err
+}
+func (f *fakeApp) Close(_ context.Context, yes bool) error { return f.record("Close", yes) }
+func (f *fakeApp) GC(_ context.Context, yes bool) error    { return f.record("GC", yes) }
+func (f *fakeApp) Pick(context.Context) error              { return f.record("Pick") }
+func (f *fakeApp) Switch(context.Context) error            { return f.record("Switch") }
 func (f *fakeApp) Window(_ context.Context, o tmt.WindowOptions) error {
 	return f.record("Window", o)
 }
