@@ -42,6 +42,7 @@ const (
 const (
 	EnvTask = "TMT_TASK"
 	EnvDir  = "TMT_DIR"
+	EnvBase = "TMT_BASE"
 )
 
 type TaskStatus struct {

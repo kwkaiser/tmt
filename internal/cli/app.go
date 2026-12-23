@@ -4,17 +4,15 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.kwkaiser.io/kwkaiser/tmt/internal/claude"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/clone"
-	"git.kwkaiser.io/kwkaiser/tmt/internal/codex"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/devshell"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/direnv"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/forge"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/fzf"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/gitcli"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/mux"
-	"git.kwkaiser.io/kwkaiser/tmt/internal/opencode"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/prompt"
+	"git.kwkaiser.io/kwkaiser/tmt/internal/taskfiles"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/taskstore"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/tmt"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/trash"
@@ -42,22 +40,11 @@ func newApp() (app, func() error, error) {
 		Cloner: clone.New(),
 		Trash:  trash.New(filepath.Join(cfg.Root, ".trash")),
 		Dirs:   zoxide.New(),
-		Agent:  newAgent(bc),
+		Agent:  &taskfiles.Agent{Cmd: bc.AgentCommand, Warn: os.Stderr},
 		Env:    direnv.New(),
 		Shell:  devshell.New(),
 		Out:    os.Stdout,
 		Err:    os.Stderr,
 	}
 	return a, p.Close, nil
-}
-
-func newAgent(bc backendConfig) tmt.Agent {
-	switch bc.Agent {
-	case codex.Name:
-		return codex.New(bc.AgentCommands[codex.Name])
-	case opencode.Name:
-		return opencode.New(bc.AgentCommands[opencode.Name])
-	default:
-		return claude.New(bc.AgentCommands[claude.Name])
-	}
 }

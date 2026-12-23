@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -16,22 +14,16 @@ import (
 	"git.kwkaiser.io/kwkaiser/tmt/internal/tmt"
 )
 
-var defaultAgentCommands = map[string]string{
-	"claude":   "claude",
-	"codex":    "codex",
-	"opencode": "opencode",
-}
+const defaultAgentCommand = "agent"
 
 type backendConfig struct {
-	FZFColors     string
-	Popup         bool
-	Agent         string
-	AgentCommands map[string]string
+	FZFColors    string
+	Popup        bool
+	AgentCommand string
 }
 
 type fileConfig struct {
-	Agent  string            `yaml:"agent"`
-	Agents map[string]string `yaml:"agents"`
+	Agent string `yaml:"agent"`
 }
 
 func envOr(getenv func(string) string, name, fallback string) string {
@@ -69,42 +61,15 @@ func readFileConfig(path string, readFile func(string) ([]byte, error)) (fileCon
 	return fc, nil
 }
 
-func checkAgent(name, where string) error {
-	if _, ok := defaultAgentCommands[name]; ok {
-		return nil
-	}
-	known := slices.Sorted(maps.Keys(defaultAgentCommands))
-	return fmt.Errorf("%s: unknown agent %q (known: %s)", where, name, strings.Join(known, ", "))
-}
-
-func loadAgents(getenv func(string) string, path string, fc fileConfig) (string, map[string]string, error) {
-	commands := maps.Clone(defaultAgentCommands)
-	for name, cmd := range fc.Agents {
-		if err := checkAgent(name, path); err != nil {
-			return "", nil, err
-		}
-		if cmd != "" {
-			commands[name] = cmd
-		}
-	}
-	if v := getenv("TMT_CLAUDE_COMMAND"); v != "" {
-		commands["claude"] = v
-	}
-	agent := fc.Agent
-	if agent == "" {
-		agent = "claude"
-	}
-	agent = envOr(getenv, "TMT_AGENT", agent)
-	if err := checkAgent(agent, "default agent"); err != nil {
-		return "", nil, err
-	}
-	if v := getenv("TMT_AGENT_COMMAND"); v != "" {
-		commands[agent] = v
+func loadAgent(getenv func(string) string, fc fileConfig) string {
+	command := fc.Agent
+	if command == "" {
+		command = defaultAgentCommand
 	}
 	if v := strings.TrimSpace(getenv("TMT_AGENT_ARGS")); v != "" {
-		commands[agent] += " " + v
+		command += " " + v
 	}
-	return agent, commands, nil
+	return command
 }
 
 func loadConfig(getenv func(string) string, executable func() (string, error), readFile func(string) ([]byte, error)) (tmt.Config, backendConfig, error) {
@@ -130,15 +95,10 @@ func loadConfig(getenv func(string) string, executable func() (string, error), r
 	if err != nil {
 		return tmt.Config{}, backendConfig{}, err
 	}
-	agent, commands, err := loadAgents(getenv, path, fc)
-	if err != nil {
-		return tmt.Config{}, backendConfig{}, err
-	}
 	backends := backendConfig{
-		FZFColors:     getenv("TMT_FZF_COLORS"),
-		Popup:         getenv("TMT_POPUP") != "",
-		Agent:         agent,
-		AgentCommands: commands,
+		FZFColors:    getenv("TMT_FZF_COLORS"),
+		Popup:        getenv("TMT_POPUP") != "",
+		AgentCommand: loadAgent(getenv, fc),
 	}
 	return cfg, backends, nil
 }
