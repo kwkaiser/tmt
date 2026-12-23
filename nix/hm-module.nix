@@ -3,10 +3,9 @@ self:
 
 let
   cfg = config.programs.tmt;
-  agentType = lib.types.enum [ "claude" "codex" ];
   yaml = pkgs.formats.yaml { };
 
-  settings = lib.filterAttrs (_: v: v != null && v != { } && v != [ ]) { inherit (cfg.settings) agent agents; };
+  settings = lib.filterAttrs (_: v: v != null && v != { } && v != [ ]) { inherit (cfg.settings) agent; };
 
   stylixEnv =
     let
@@ -48,6 +47,9 @@ in
   imports = [
     (lib.mkRemovedOptionModule [ "programs" "tmt" "settings" "dirs" ] ''
       tmt no longer picks an agent per directory; choose the harness in the agent command instead.
+    '')
+    (lib.mkRemovedOptionModule [ "programs" "tmt" "settings" "agents" ] ''
+      tmt runs a single agent command; set settings.agent to the whole command instead.
     '')
   ];
 
@@ -100,19 +102,11 @@ in
       '';
     };
 
-    settings = {
-      agent = lib.mkOption {
-        type = lib.types.nullOr agentType;
-        default = null;
-        description = "Coding agent run in a new task's root window.";
-      };
-
-      agents = lib.mkOption {
-        type = lib.types.attrsOf lib.types.str;
-        default = { };
-        example = { claude = "claude --dangerously-skip-permissions"; codex = "codex --dangerously-bypass-approvals-and-sandbox"; };
-        description = "Command tmt runs for each agent.";
-      };
+    settings.agent = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "agent";
+      description = "Command run in a new task's root window; unset uses tmt's built-in default.";
     };
   };
 

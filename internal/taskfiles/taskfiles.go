@@ -17,14 +17,11 @@ const (
 	DotEnvFile = ".env"
 )
 
-func Command(dir, cmd, promptFile string) string {
+func Command(cmd, promptFile string) string {
 	if promptFile != "" {
 		cmd += ` "$(cat ` + shellQuote(promptFile) + `)"`
 	}
-	if info, err := os.Stat(filepath.Join(dir, MCPEnvFile)); err != nil || !info.Mode().IsRegular() {
-		return cmd
-	}
-	return "(set -a && . ./" + MCPEnvFile + " && set +a && exec " + cmd + ")"
+	return cmd
 }
 
 func RenderContext(t tmt.Task, worktrees []string) string {
@@ -127,11 +124,4 @@ func WriteAtomic(path string, data []byte, mode fs.FileMode) error {
 		return err
 	}
 	return nil
-}
-
-func Resolve(path string) string {
-	if r, err := filepath.EvalSymlinks(path); err == nil {
-		return r
-	}
-	return path
 }

@@ -108,15 +108,12 @@ type fakeAgent struct {
 	written []tmt.Task
 }
 
-func (f *fakeAgent) Name() string { return "fake" }
-
 func (f *fakeAgent) Command(_, promptFile string) string {
 	if promptFile == "" {
 		return "agent"
 	}
 	return "agent <" + promptFile
 }
-func (f *fakeAgent) Trust(context.Context, string) error { return nil }
 func (f *fakeAgent) WriteContext(_ context.Context, t tmt.Task, _ []string) error {
 	f.written = append(f.written, t)
 	return nil
@@ -264,7 +261,7 @@ func newEnv(t *testing.T) *env {
 }
 
 func agentEnv(task tmt.Task) string {
-	return "export TMT_TASK='" + task.Topic + "' TMT_DIR='" + task.Dir + "' && "
+	return "export TMT_TASK='" + task.Topic + "' TMT_DIR='" + task.Dir + "' TMT_BASE='" + task.Base + "' && "
 }
 
 func (e *env) task(t *testing.T, topic string) tmt.Task {
@@ -358,7 +355,7 @@ func TestNewForwardsRuntimeEnv(t *testing.T) {
 	e := newEnv(t)
 	e.environ["TMT_ROOT"] = e.root
 	e.environ["TMT_CONFIG"] = "sandbox/config.yaml"
-	e.environ["TMT_AGENT"] = "codex"
+	e.environ["TMT_MUX"] = "tmux"
 	e.environ["TMT_FZF_COLORS"] = "dark"
 	if err := e.app.New(context.Background(), tmt.NewOptions{Base: e.base, Topic: "login", Detach: true}); err != nil {
 		t.Fatal(err)
@@ -367,32 +364,21 @@ func TestNewForwardsRuntimeEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "export TMT_ROOT='" + e.root + "' TMT_CONFIG='" + config + "' TMT_AGENT='codex' && '/bin/tmt' '__fill' 'work-login'"
+	want := "export TMT_ROOT='" + e.root + "' TMT_CONFIG='" + config + "' TMT_MUX='tmux' && '/bin/tmt' '__fill' 'work-login'"
 	if len(e.mux.ensured) != 1 || e.mux.ensured[0].Command != want {
 		t.Fatalf("ensured = %+v; want command %q", e.mux.ensured, want)
 	}
 }
 
-func TestNewForwardsAgentOverridesOnlyToFill(t *testing.T) {
+func TestAgentArgsReachOnlyFill(t *testing.T) {
 	e := newEnv(t)
-	e.environ["TMT_AGENT"] = "opencode"
-	e.environ["TMT_AGENT_ARGS"] = "--model opencode/big-pickle"
-	e.environ["TMT_AGENT_COMMAND"] = "agent --harness opencode"
-	ctx := context.Background()
-	if err := e.app.New(ctx, tmt.NewOptions{Base: e.base, Topic: "login", Detach: true}); err != nil {
+	e.environ["TMT_AGENT_ARGS"] = "--model opus"
+	if err := e.app.New(context.Background(), tmt.NewOptions{Base: e.base, Topic: "login", Detach: true}); err != nil {
 		t.Fatal(err)
 	}
-	want := "export TMT_AGENT='opencode' TMT_AGENT_COMMAND='agent --harness opencode' TMT_AGENT_ARGS='--model opencode/big-pickle' && '/bin/tmt' '__fill' 'work-login'"
+	want := "export TMT_AGENT_ARGS='--model opus' && '/bin/tmt' '__fill' 'work-login'"
 	if len(e.mux.ensured) != 1 || e.mux.ensured[0].Command != want {
 		t.Fatalf("ensured = %+v; want command %q", e.mux.ensured, want)
-	}
-	cmd, err := e.app.Fill(ctx, "work-login", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	task := e.task(t, "work-login")
-	if want := "export TMT_TASK='" + task.Topic + "' TMT_DIR='" + task.Dir + "' TMT_AGENT='opencode' && agent"; cmd != want {
-		t.Fatalf("Fill = %q; want %q", cmd, want)
 	}
 }
 
@@ -404,15 +390,14 @@ func TestFillForwardsRuntimeEnv(t *testing.T) {
 	}
 	e.environ["TMT_ROOT"] = e.root
 	e.environ["TMT_BRANCH_PREFIX"] = "me/"
-	e.environ["TMT_CLAUDE_COMMAND"] = "ccpm --it's"
 	e.environ["TMT_MUX"] = "herdr"
 	cmd, err := e.app.Fill(ctx, "work-login", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	task := e.task(t, "work-login")
-	want := "export TMT_TASK='" + task.Topic + "' TMT_DIR='" + task.Dir + "' TMT_ROOT='" + e.root +
-		`' TMT_BRANCH_PREFIX='me/' TMT_CLAUDE_COMMAND='ccpm --it'\''s' TMT_MUX='herdr' && agent`
+	want := "export TMT_TASK='" + task.Topic + "' TMT_DIR='" + task.Dir + "' TMT_BASE='" + task.Base +
+		"' TMT_ROOT='" + e.root + "' TMT_BRANCH_PREFIX='me/' TMT_MUX='herdr' && agent"
 	if cmd != want {
 		t.Fatalf("Fill = %q; want %q", cmd, want)
 	}

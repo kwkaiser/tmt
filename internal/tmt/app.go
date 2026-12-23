@@ -207,14 +207,14 @@ func (a *App) agentCommand(t Task, withPrompt bool) string {
 	if withPrompt && t.Prompt != "" {
 		promptFile = filepath.Join(t.Dir, PromptFile)
 	}
-	env := exportPrefix(append([]string{EnvTask + "=" + shellQuote(t.Topic), EnvDir + "=" + shellQuote(t.Dir)}, a.forwardedEnv()...))
+	env := exportPrefix(append([]string{EnvTask + "=" + shellQuote(t.Topic), EnvDir + "=" + shellQuote(t.Dir), EnvBase + "=" + shellQuote(t.Base)}, a.forwardedEnv()...))
 	return a.Env.Wrap(t.Dir, env+a.Agent.Command(t.Dir, promptFile))
 }
 
 var (
 	forwardedPathVars = []string{"TMT_ROOT", "TMT_CONFIG"}
-	forwardedVars     = []string{"TMT_BRANCH_PREFIX", "TMT_CLONE", "TMT_AGENT", "TMT_CLAUDE_COMMAND", "TMT_MUX"}
-	fillVars          = []string{"TMT_AGENT_COMMAND", "TMT_AGENT_ARGS"}
+	forwardedVars     = []string{"TMT_BRANCH_PREFIX", "TMT_CLONE", "TMT_MUX"}
+	fillVars          = []string{"TMT_AGENT_ARGS"}
 )
 
 func (a *App) fillEnv() []string {
@@ -271,15 +271,6 @@ func (a *App) setStatus(ctx context.Context, s MuxStatus, msg string) {
 }
 
 func (a *App) ensureSession(ctx context.Context, t Task, command string) error {
-	has, err := a.Mux.HasSession(ctx, t.Session)
-	if err != nil {
-		return err
-	}
-	if !has {
-		if err := a.Agent.Trust(ctx, t.Dir); err != nil {
-			return err
-		}
-	}
 	wts, err := a.worktrees(ctx, t)
 	if err != nil {
 		return err
