@@ -13,6 +13,7 @@ import (
 	"git.kwkaiser.io/kwkaiser/tmt/internal/fzf"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/gitcli"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/mux"
+	"git.kwkaiser.io/kwkaiser/tmt/internal/opencode"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/prompt"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/taskstore"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/tmt"
@@ -54,6 +55,8 @@ func newAgent(bc backendConfig) tmt.Agent {
 	switch bc.Agent {
 	case codex.Name:
 		return codex.New(bc.AgentCommands[codex.Name])
+	case opencode.Name:
+		return opencode.New(bc.AgentCommands[opencode.Name])
 	default:
 		return claude.New(bc.AgentCommands[claude.Name])
 	}

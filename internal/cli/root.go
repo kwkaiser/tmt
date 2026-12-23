@@ -19,9 +19,9 @@ var version = "dev"
 
 const usage = `usage:
   tmt create
-  tmt new [-d] [-B branch] [--prompt text | --prompt-file path] <base> <topic> [repo...]
+  tmt new [-d] [-B branch] [--agent name] [--agent-args args] [--prompt text | --prompt-file path] <base> <topic> [repo...]
   tmt add [-t topic] <repo...>
-  tmt open [-d] [--prompt text | --prompt-file path] [topic]
+  tmt open [-d] [--agent name] [--agent-args args] [--prompt text | --prompt-file path] [topic]
   tmt ls [-p] [--json]
   tmt fresh [base]
   tmt done [-f] [-y] [topic]
@@ -32,6 +32,7 @@ const usage = `usage:
   tmt window [-s session] [-C dir] <name> [-- command...]
 
 base is a directory or zoxide query; tasks live under $TMT_ROOT/<base name>/<base name>-<topic>
+--agent picks the agent for this run (claude, codex, opencode); --agent-args are appended to its command
 `
 
 var errUsage = errors.New("usage")
@@ -80,6 +81,48 @@ func arg(args []string, i int) string {
 		return args[i]
 	}
 	return ""
+}
+
+var (
+	setenv   = os.Setenv
+	unsetenv = os.Unsetenv
+)
+
+type agentFlags struct {
+	name string
+	args string
+}
+
+func (f *agentFlags) register(cmd *cobra.Command) {
+	cmd.Flags().StringVar(&f.name, "agent", "", "agent for this run: claude, codex or opencode")
+	cmd.Flags().StringVar(&f.args, "agent-args", "", "extra arguments appended to the agent command for this run")
+	run := cmd.RunE
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if err := f.apply(cmd); err != nil {
+			return err
+		}
+		return run(cmd, args)
+	}
+}
+
+func (f *agentFlags) apply(cmd *cobra.Command) error {
+	if cmd.Flags().Changed("agent") {
+		if err := checkAgent(f.name, "--agent"); err != nil {
+			return err
+		}
+		if err := setenv("TMT_AGENT", f.name); err != nil {
+			return err
+		}
+		for _, k := range []string{"TMT_AGENT_COMMAND", "TMT_AGENT_ARGS"} {
+			if err := unsetenv(k); err != nil {
+				return err
+			}
+		}
+	}
+	if cmd.Flags().Changed("agent-args") {
+		return setenv("TMT_AGENT_ARGS", f.args)
+	}
+	return nil
 }
 
 type promptFlags struct {
@@ -162,7 +205,8 @@ func newRootCmd(build factory) *cobra.Command {
 	var branch string
 	var newDetach bool
 	var newPrompt promptFlags
-	newCmd := sub("new [-d] [-B branch] [--prompt text | --prompt-file path] <base> <topic> [repo...]", "create a task with worktrees for the given repos", 2, -1,
+	var newAgent agentFlags
+	newCmd := sub("new [-d] [-B branch] [--agent name] [--agent-args args] [--prompt text | --prompt-file path] <base> <topic> [repo...]", "create a task with worktrees for the given repos", 2, -1,
 		func(ctx context.Context, a app, args []string) error {
 			prompt, err := newPrompt.read()
 			if err != nil {
@@ -173,6 +217,7 @@ func newRootCmd(build factory) *cobra.Command {
 	newCmd.Flags().StringVarP(&branch, "branch", "B", "", "branch name")
 	newCmd.Flags().BoolVarP(&newDetach, "detach", "d", false, "create the session without attaching to it")
 	newPrompt.register(newCmd)
+	newAgent.register(newCmd)
 	root.AddCommand(newCmd)
 
 	var addTopic string
@@ -183,7 +228,8 @@ func newRootCmd(build factory) *cobra.Command {
 
 	var openDetach bool
 	var openPrompt promptFlags
-	openCmd := sub("open [-d] [--prompt text | --prompt-file path] [topic]", "open the session for a task", 0, 1,
+	var openAgent agentFlags
+	openCmd := sub("open [-d] [--agent name] [--agent-args args] [--prompt text | --prompt-file path] [topic]", "open the session for a task", 0, 1,
 		func(ctx context.Context, a app, args []string) error {
 			prompt, err := openPrompt.read()
 			if err != nil {
@@ -193,6 +239,7 @@ func newRootCmd(build factory) *cobra.Command {
 		})
 	openCmd.Flags().BoolVarP(&openDetach, "detach", "d", false, "start the session without attaching to it")
 	openPrompt.register(openCmd)
+	openAgent.register(openCmd)
 	root.AddCommand(openCmd)
 
 	var ls tmt.LsOptions

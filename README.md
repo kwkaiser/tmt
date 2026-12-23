@@ -98,17 +98,20 @@ The flake exports `homeModules.default` (also `homeManagerModules.default`), whi
 | `TMT_CLONE`         | `node_modules .env .env.local .env.mcp` (copied into new worktrees) |
 | `TMT_AGENT`         | `claude` (overrides `agent` in the config file) |
 | `TMT_CLAUDE_COMMAND`| overrides `agents.claude` in the config file |
+| `TMT_AGENT_COMMAND` | overrides the selected agent's command |
+| `TMT_AGENT_ARGS`    | appended to the selected agent's command |
 | `TMT_CONFIG`        | `$XDG_CONFIG_HOME/tmt/config.yaml`    |
 
-Commands tmt starts in a session (the `__fill` step, the agent, and `tmt window` commands) re-export whichever of `TMT_ROOT`, `TMT_CONFIG`, `TMT_BRANCH_PREFIX`, `TMT_CLONE`, `TMT_AGENT`, `TMT_CLAUDE_COMMAND` and `TMT_MUX` are set, with `TMT_ROOT` and `TMT_CONFIG` made absolute, so they behave the same as the tmt that started them even when the multiplexer server has a different environment.
+Commands tmt starts in a session (the `__fill` step, the agent, and `tmt window` commands) re-export whichever of `TMT_ROOT`, `TMT_CONFIG`, `TMT_BRANCH_PREFIX`, `TMT_CLONE`, `TMT_AGENT`, `TMT_CLAUDE_COMMAND` and `TMT_MUX` are set, with `TMT_ROOT` and `TMT_CONFIG` made absolute, so they behave the same as the tmt that started them even when the multiplexer server has a different environment. `TMT_AGENT_COMMAND` and `TMT_AGENT_ARGS` reach only the `__fill` step, which bakes them into the agent's command, so tasks started from inside the agent don't inherit them.
 
 ### Agents
 
-The task root window runs a coding agent: `claude` (writes `CLAUDE.md` and `.mcp.json`, and links each repo's `.claude/skills/<name>` into `<task>/.claude/skills/<name>`) or `codex` (writes `AGENTS.md` and trusts the task in `$CODEX_HOME/config.toml`). Skill links are relative (`../../<repo>/.claude/skills/<name>`) so edits in a worktree show up immediately; read-only symlinked repos contribute too. Repos are scanned alphabetically and the first skill of a name wins, with a warning for the rest; existing files, directories and other symlinks in `<task>/.claude/skills` are left alone, and links tmt made are pruned when their skill disappears. The task root is not a git repo, so none of this affects dirty checks. Pick the agent and override its command in `config.yaml`; every task uses that agent.
+The task root window runs a coding agent: `claude` (writes `CLAUDE.md` and `.mcp.json`, and links each repo's `.claude/skills/<name>` into `<task>/.claude/skills/<name>`) `codex` (writes `AGENTS.md` and trusts the task in `$CODEX_HOME/config.toml`), or `opencode` (writes `AGENTS.md`). Skill links are relative (`../../<repo>/.claude/skills/<name>`) so edits in a worktree show up immediately; read-only symlinked repos contribute too. Repos are scanned alphabetically and the first skill of a name wins, with a warning for the rest; existing files, directories and other symlinks in `<task>/.claude/skills` are left alone, and links tmt made are pruned when their skill disappears. The task root is not a git repo, so none of this affects dirty checks. Pick the default agent and override its command in `config.yaml`. `tmt new` and `tmt open` take `--agent <name>` to use another agent for that run, and `--agent-args <args>` to append arguments to its command (e.g. `--agent opencode --agent-args '--model opencode/big-pickle'`); `--agent` alone drops any inherited `TMT_AGENT_COMMAND`/`TMT_AGENT_ARGS`.
 
 ```yaml
 agent: claude
 agents:
   claude: claude --dangerously-skip-permissions
   codex: codex --dangerously-bypass-approvals-and-sandbox
+  opencode: opencode
 ```

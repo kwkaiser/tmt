@@ -17,8 +17,9 @@ import (
 )
 
 var defaultAgentCommands = map[string]string{
-	"claude": "claude",
-	"codex":  "codex",
+	"claude":   "claude",
+	"codex":    "codex",
+	"opencode": "opencode",
 }
 
 type backendConfig struct {
@@ -96,6 +97,12 @@ func loadAgents(getenv func(string) string, path string, fc fileConfig) (string,
 	agent = envOr(getenv, "TMT_AGENT", agent)
 	if err := checkAgent(agent, "default agent"); err != nil {
 		return "", nil, err
+	}
+	if v := getenv("TMT_AGENT_COMMAND"); v != "" {
+		commands[agent] = v
+	}
+	if v := strings.TrimSpace(getenv("TMT_AGENT_ARGS")); v != "" {
+		commands[agent] += " " + v
 	}
 	return agent, commands, nil
 }

@@ -107,7 +107,7 @@ func (a *App) fillCommand(t Task, repos []string) string {
 	for i, s := range args {
 		args[i] = shellQuote(s)
 	}
-	return exportPrefix(a.forwardedEnv()) + strings.Join(args, " ")
+	return exportPrefix(a.fillEnv()) + strings.Join(args, " ")
 }
 
 func shellQuote(s string) string {

@@ -373,6 +373,29 @@ func TestNewForwardsRuntimeEnv(t *testing.T) {
 	}
 }
 
+func TestNewForwardsAgentOverridesOnlyToFill(t *testing.T) {
+	e := newEnv(t)
+	e.environ["TMT_AGENT"] = "opencode"
+	e.environ["TMT_AGENT_ARGS"] = "--model opencode/big-pickle"
+	e.environ["TMT_AGENT_COMMAND"] = "agent --harness opencode"
+	ctx := context.Background()
+	if err := e.app.New(ctx, tmt.NewOptions{Base: e.base, Topic: "login", Detach: true}); err != nil {
+		t.Fatal(err)
+	}
+	want := "export TMT_AGENT='opencode' TMT_AGENT_COMMAND='agent --harness opencode' TMT_AGENT_ARGS='--model opencode/big-pickle' && '/bin/tmt' '__fill' 'work-login'"
+	if len(e.mux.ensured) != 1 || e.mux.ensured[0].Command != want {
+		t.Fatalf("ensured = %+v; want command %q", e.mux.ensured, want)
+	}
+	cmd, err := e.app.Fill(ctx, "work-login", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := e.task(t, "work-login")
+	if want := "export TMT_TASK='" + task.Topic + "' TMT_DIR='" + task.Dir + "' TMT_AGENT='opencode' && agent"; cmd != want {
+		t.Fatalf("Fill = %q; want %q", cmd, want)
+	}
+}
+
 func TestFillForwardsRuntimeEnv(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()

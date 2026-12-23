@@ -40,7 +40,7 @@ func TestConfigDefaults(t *testing.T) {
 	}
 	wantBackends := backendConfig{
 		Agent:         "claude",
-		AgentCommands: map[string]string{"claude": "claude", "codex": "codex"},
+		AgentCommands: map[string]string{"claude": "claude", "codex": "codex", "opencode": "opencode"},
 	}
 	if want := wantBackends; !reflect.DeepEqual(backends, want) {
 		t.Fatalf("backends = %#v; want %#v", backends, want)
@@ -86,7 +86,7 @@ func TestConfigEnv(t *testing.T) {
 		FZFColors:     "fg:#ffffff,bg:-1",
 		Popup:         true,
 		Agent:         "codex",
-		AgentCommands: map[string]string{"claude": "claude --resume", "codex": "codex"},
+		AgentCommands: map[string]string{"claude": "claude --resume", "codex": "codex", "opencode": "opencode"},
 	}
 	if !reflect.DeepEqual(backends, wantBackends) {
 		t.Fatalf("backends = %#v; want %#v", backends, wantBackends)
@@ -121,7 +121,7 @@ agents:
 	}
 	want := backendConfig{
 		Agent:         "codex",
-		AgentCommands: map[string]string{"claude": "agent --harness claude", "codex": "codex"},
+		AgentCommands: map[string]string{"claude": "agent --harness claude", "codex": "codex", "opencode": "opencode"},
 	}
 	if !reflect.DeepEqual(backends, want) {
 		t.Fatalf("backends = %#v; want %#v", backends, want)
@@ -183,5 +183,41 @@ func TestConfigEmptyFile(t *testing.T) {
 	}
 	if backends.Agent != "claude" {
 		t.Fatalf("agent = %q", backends.Agent)
+	}
+}
+
+func TestConfigAgentOverrides(t *testing.T) {
+	read := files(map[string]string{"/home/k/.config/tmt/config.yaml": "agent: claude\nagents:\n  opencode: agent --harness opencode\n"})
+	_, backends, err := loadConfig(env(map[string]string{
+		"HOME":           "/home/k",
+		"TMT_AGENT":      "opencode",
+		"TMT_AGENT_ARGS": " --model opencode/big-pickle --effort high ",
+	}), executable, read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"claude":   "claude",
+		"codex":    "codex",
+		"opencode": "agent --harness opencode --model opencode/big-pickle --effort high",
+	}
+	if backends.Agent != "opencode" || !reflect.DeepEqual(backends.AgentCommands, want) {
+		t.Fatalf("backends = %#v", backends)
+	}
+
+	_, backends, err = loadConfig(env(map[string]string{
+		"HOME":              "/home/k",
+		"TMT_AGENT":         "codex",
+		"TMT_AGENT_COMMAND": "codex --yolo",
+		"TMT_AGENT_ARGS":    "-m o3",
+	}), executable, read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := backends.AgentCommands["codex"]; got != "codex --yolo -m o3" {
+		t.Fatalf("codex command = %q", got)
+	}
+	if got := backends.AgentCommands["claude"]; got != "claude" {
+		t.Fatalf("claude command = %q", got)
 	}
 }
