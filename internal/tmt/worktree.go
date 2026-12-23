@@ -14,7 +14,7 @@ type createdBranch struct {
 	branch string
 }
 
-func (a *App) addRepo(ctx context.Context, t Task, name string, created *[]createdBranch) error {
+func (a *App) addRepo(ctx context.Context, t Task, name string, created *[]createdBranch, startRef string) error {
 	src := filepath.Join(t.Base, name)
 	target := filepath.Join(t.Dir, name)
 	if !a.Git.IsRepo(src) {
@@ -75,6 +75,9 @@ func (a *App) addRepo(ctx context.Context, t Task, name string, created *[]creat
 			opts.Start = "origin/" + t.Branch
 		} else {
 			opts.Mode = WorktreeNewBranch
+			if startRef != "" {
+				opts.Start = startRef
+			}
 		}
 	}
 	if err := repo.AddWorktree(ctx, opts); err != nil {

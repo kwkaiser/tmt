@@ -215,7 +215,7 @@ func (a *App) pickRepo(ctx context.Context, t Task) (bool, error) {
 		if live {
 			return false, a.addInBackground(ctx, t, name)
 		}
-		if err := a.addRepo(ctx, t, name, nil); err != nil {
+		if err := a.addRepo(ctx, t, name, nil, ""); err != nil {
 			return false, err
 		}
 		if err := a.writeContext(ctx, t); err != nil {
