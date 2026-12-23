@@ -155,6 +155,20 @@ func TestDispatch(t *testing.T) {
 	}
 }
 
+func TestForkOutput(t *testing.T) {
+	h := execute(t, &fakeApp{}, "__fork", "--dir", "/t/web/web-login")
+	if h.runCode != 0 {
+		t.Fatalf("code = %d; stderr %q", h.runCode, h.stderr.String())
+	}
+	if got, want := strings.TrimSpace(h.stdout.String()), `{"dir":"/t/fork","topic":"fork-2"}`; got != want {
+		t.Fatalf("stdout = %q; want %q", got, want)
+	}
+	want := []call{{"Fork", []any{tmt.ForkOptions{Dir: "/t/web/web-login"}}}}
+	if !reflect.DeepEqual(h.app.calls, want) {
+		t.Fatalf("calls = %#v; want %#v", h.app.calls, want)
+	}
+}
+
 func TestArgErrors(t *testing.T) {
 	cases := []struct {
 		args []string

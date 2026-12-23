@@ -2,6 +2,7 @@ package tmt
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -25,24 +26,46 @@ func (a *App) Fork(ctx context.Context, o ForkOptions) (Task, error) {
 		}
 	}
 	parent, err := a.Tasks.Containing(ctx, dir)
-	if err != nil {
+	var base, start, suffix string
+	var repos []string
+	switch {
+	case err == nil:
+		repos, err = a.worktrees(ctx, parent)
+		if err != nil {
+			return Task{}, err
+		}
+		if len(repos) == 0 {
+			return Task{}, fmt.Errorf("task %s has no worktrees", parent.Topic)
+		}
+		base = parent.Base
+		start = parent.Branch
+		baseName := filepath.Base(base)
+		suffix = strings.TrimPrefix(parent.Topic, baseName+"-")
+		if suffix == parent.Topic {
+			suffix = parent.Topic
+		}
+	case errors.Is(err, ErrTaskNotFound):
+		repo, ok, err := a.Git.Find(ctx, dir)
+		if err != nil {
+			return Task{}, err
+		}
+		if !ok {
+			return Task{}, fmt.Errorf("%s is not inside a task or git repo", dir)
+		}
+		base = filepath.Dir(repo.Path())
+		name := filepath.Base(repo.Path())
+		repos = []string{name}
+		suffix = name
+		if branch, err := repo.Branch(ctx); err == nil {
+			start = branch
+		}
+	default:
 		return Task{}, err
 	}
-	repos, err := a.worktrees(ctx, parent)
-	if err != nil {
-		return Task{}, err
-	}
-	if len(repos) == 0 {
-		return Task{}, fmt.Errorf("task %s has no worktrees", parent.Topic)
-	}
-	baseName := filepath.Base(parent.Base)
-	suffix := strings.TrimPrefix(parent.Topic, baseName+"-")
-	if suffix == parent.Topic {
-		suffix = parent.Topic
-	}
+	baseName := filepath.Base(base)
 	branch := ""
 	topic := o.Topic
-	root, iter, matched := splitBranch(parent.Branch, a.Config.BranchPrefix)
+	root, iter, matched := splitBranch(start, a.Config.BranchPrefix)
 	for n := iter + 1; ; n++ {
 		candidate := suffix
 		candidateBranch := ""
@@ -68,12 +91,12 @@ func (a *App) Fork(ctx context.Context, o ForkOptions) (Task, error) {
 		break
 	}
 	return a.create(ctx, NewOptions{
-		Base:     parent.Base,
+		Base:     base,
 		Topic:    topic,
 		Branch:   branch,
 		Repos:    repos,
 		Headless: true,
-		Start:    parent.Branch,
+		Start:    start,
 	})
 }
 
