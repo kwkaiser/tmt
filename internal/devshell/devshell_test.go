@@ -261,6 +261,34 @@ func TestWriteUsesStableBaseRevisionAndLockCache(t *testing.T) {
 	if got := read(t, filepath.Join(realTask, FlakeDir, lockFile)); got != `{"cached":true}` {
 		t.Fatalf("flake.lock = %q; want cached lock", got)
 	}
+	flakeDir := filepath.Join(realTask, FlakeDir)
+	if status := gitRun(t, flakeDir, "status", "--porcelain"); status != "" {
+		t.Fatalf("generated flake repo is dirty: %s", status)
+	}
+	commit1 := gitRun(t, flakeDir, "rev-parse", "HEAD")
+	if err := New().Write(t.Context(), tk); err != nil {
+		t.Fatal(err)
+	}
+	if commit2 := gitRun(t, flakeDir, "rev-parse", "HEAD"); commit2 != commit1 {
+		t.Fatalf("repeat Write changed commit: %s -> %s", commit1, commit2)
+	}
+
+	task2 := filepath.Join(t.TempDir(), "task2")
+	if err := os.MkdirAll(task2, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, repo, "worktree", "add", "-qb", "u/me/test2", filepath.Join(task2, "api"))
+	realTask2, err := filepath.EvalSymlinks(task2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk2 := tmt.Task{Dir: realTask2, Base: realBase, Topic: "work-test2", Self: "/bin/tmt"}
+	if err := New().Write(t.Context(), tk2); err != nil {
+		t.Fatal(err)
+	}
+	if commit3 := gitRun(t, filepath.Join(realTask2, FlakeDir), "rev-parse", "HEAD"); commit3 != commit1 {
+		t.Fatalf("second task commit = %s; want %s", commit3, commit1)
+	}
 
 	write(t, filepath.Join(realTask, "api", "dirty"), "x")
 	if err := New().Write(t.Context(), tk); err != nil {

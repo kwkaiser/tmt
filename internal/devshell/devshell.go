@@ -159,16 +159,78 @@ func (Writer) Write(ctx context.Context, t tmt.Task) error {
 		if data, err := os.ReadFile(cachePath); err == nil {
 			lockPath := filepath.Join(flakeDir, lockFile)
 			if flakeChanged {
-				return os.WriteFile(lockPath, data, 0o644)
-			}
-			if _, err := os.Stat(lockPath); errors.Is(err, fs.ErrNotExist) {
-				return os.WriteFile(lockPath, data, 0o644)
+				if err := os.WriteFile(lockPath, data, 0o644); err != nil {
+					return err
+				}
+			} else if _, err := os.Stat(lockPath); errors.Is(err, fs.ErrNotExist) {
+				if err := os.WriteFile(lockPath, data, 0o644); err != nil {
+					return err
+				}
 			}
 		}
 	} else if err := os.Remove(cachePathFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	return nil
+	return syncGit(ctx, flakeDir)
+}
+
+func syncGit(ctx context.Context, dir string) error {
+	if _, err := writeFileIfChanged(filepath.Join(dir, ".gitignore"), []byte(cacheFile+"\n")); err != nil {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git")); errors.Is(err, fs.ErrNotExist) {
+		if _, err := gitCmd(ctx, dir, nil, "init", "-q"); err != nil {
+			return err
+		}
+		if _, err := gitCmd(ctx, dir, nil, "symbolic-ref", "HEAD", "refs/heads/main"); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	if _, err := gitCmd(ctx, dir, nil, "rm", "-q", "--cached", "--ignore-unmatch", lockFile); err != nil {
+		return err
+	}
+	if _, err := gitCmd(ctx, dir, nil, "add", "-f", flakeFile, ".gitignore"); err != nil {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(dir, lockFile)); err == nil {
+		if _, err := gitCmd(ctx, dir, nil, "add", "-f", lockFile); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	tree, err := gitCmd(ctx, dir, nil, "write-tree")
+	if err != nil {
+		return err
+	}
+	env := []string{
+		"GIT_AUTHOR_NAME=tmt",
+		"GIT_AUTHOR_EMAIL=tmt@localhost",
+		"GIT_AUTHOR_DATE=@0 +0000",
+		"GIT_COMMITTER_NAME=tmt",
+		"GIT_COMMITTER_EMAIL=tmt@localhost",
+		"GIT_COMMITTER_DATE=@0 +0000",
+	}
+	commit, err := gitCmd(ctx, dir, env, "commit-tree", tree, "-m", "tmt")
+	if err != nil {
+		return err
+	}
+	_, err = gitCmd(ctx, dir, nil, "update-ref", "refs/heads/main", commit)
+	return err
+}
+
+func gitCmd(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return "", errors.New(strings.TrimSpace(string(out)))
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 func lockCachePath(flake []byte) (string, error) {
@@ -386,6 +448,9 @@ func renderEnvrc(repos []repo, envs []string, refresh string) []byte {
 		b.WriteString("        cache=$(cat " + FlakeDir + "/" + cacheFile + ")\n")
 		b.WriteString("        mkdir -p \"$(dirname \"$cache\")\" && cp " + lock + " \"$cache\"\n")
 		b.WriteString("      fi\n")
+		if refresh != "" {
+			b.WriteString("      " + refresh + "\n")
+		}
 		b.WriteString("    fi\n")
 		b.WriteString("    break\n")
 		b.WriteString("  fi\n")
