@@ -192,6 +192,7 @@ func (a *App) writeContext(ctx context.Context, t Task) error {
 	if err := a.Agent.WriteContext(ctx, t, wts); err != nil {
 		return err
 	}
+	t.Self = a.Config.Self
 	if err := a.Shell.Write(ctx, t); err != nil {
 		return err
 	}

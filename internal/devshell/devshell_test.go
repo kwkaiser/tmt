@@ -1,7 +1,9 @@
 package devshell
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -88,7 +90,13 @@ func TestWriteMergesFlakes(t *testing.T) {
 		"watch_file nolock/flake.nix nolock/flake.lock",
 		"for f in .envrc .tmt-flake/flake.nix api/flake.nix api/flake.lock nolock/flake.nix nolock/flake.lock; do",
 		"  if [[ ! -e .tmt-flake/flake.lock || $f -nt .tmt-flake/flake.lock ]]; then",
-		"    nix flake update --flake ./.tmt-flake && touch .tmt-flake/flake.lock",
+		"    if [[ ! -e .tmt-flake/flake.lock || .tmt-flake/flake.nix -nt .tmt-flake/flake.lock || $f -nt .tmt-flake/flake.lock ]]; then",
+		"      nix flake update --flake ./.tmt-flake && touch .tmt-flake/flake.lock",
+		"      if [[ -f .tmt-flake/lock-cache ]]; then",
+		"        cache=$(cat .tmt-flake/lock-cache)",
+		"        mkdir -p \"$(dirname \"$cache\")\" && cp .tmt-flake/flake.lock \"$cache\"",
+		"      fi",
+		"    fi",
 		"    break",
 		"  fi",
 		"done",
@@ -176,5 +184,94 @@ func TestShellQuote(t *testing.T) {
 		if got := shellQuote(in); got != want {
 			t.Errorf("shellQuote(%q) = %q; want %q", in, got, want)
 		}
+	}
+}
+
+func gitRun(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func TestWriteUsesStableBaseRevisionAndLockCache(t *testing.T) {
+	cache := t.TempDir()
+	orig := userCacheDir
+	userCacheDir = func() (string, error) { return cache, nil }
+	t.Cleanup(func() { userCacheDir = orig })
+
+	base := t.TempDir()
+	repo := filepath.Join(base, "api")
+	write(t, filepath.Join(repo, "flake.nix"), shellFlake)
+	write(t, filepath.Join(repo, "flake.lock"), lock("100"))
+	gitRun(t, repo, "init", "-q")
+	gitRun(t, repo, "config", "user.email", "test@example.com")
+	gitRun(t, repo, "config", "user.name", "test")
+	gitRun(t, repo, "add", ".")
+	gitRun(t, repo, "commit", "-qm", "init")
+	rev := gitRun(t, repo, "rev-parse", "HEAD")
+
+	task := filepath.Join(t.TempDir(), "task")
+	if err := os.MkdirAll(task, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, repo, "worktree", "add", "-qb", "u/me/test", filepath.Join(task, "api"))
+	realBase, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	realTask, err := filepath.EvalSymlinks(task)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tk := tmt.Task{Dir: realTask, Base: realBase, Topic: "work-test", Self: "/bin/tmt"}
+	if err := New().Write(t.Context(), tk); err != nil {
+		t.Fatal(err)
+	}
+	flake := read(t, filepath.Join(realTask, FlakeDir, "flake.nix"))
+	wantURL := `"api" = {` + "\n      url = \"git+file://" + realBase + "/api?rev=" + rev + "\";\n    };"
+	if !strings.Contains(flake, wantURL) {
+		t.Fatalf("flake.nix missing stable URL %q:\n%s", wantURL, flake)
+	}
+	envrc := read(t, filepath.Join(realTask, ".envrc"))
+	if !strings.Contains(envrc, "/bin/tmt __devshell work-test") {
+		t.Errorf(".envrc missing refresh command:\n%s", envrc)
+	}
+	cachePathBytes, err := os.ReadFile(filepath.Join(realTask, FlakeDir, cacheFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cachePath := strings.TrimSpace(string(cachePathBytes))
+	if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cachePath, []byte(`{"cached":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(realTask, FlakeDir, lockFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if err := New().Write(t.Context(), tk); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(realTask, FlakeDir, lockFile)); got != `{"cached":true}` {
+		t.Fatalf("flake.lock = %q; want cached lock", got)
+	}
+
+	write(t, filepath.Join(realTask, "api", "dirty"), "x")
+	if err := New().Write(t.Context(), tk); err != nil {
+		t.Fatal(err)
+	}
+	flake = read(t, filepath.Join(realTask, FlakeDir, "flake.nix"))
+	wantDirty := `"api" = {` + "\n      url = \"git+file://" + realTask + "/api\";\n    };"
+	if !strings.Contains(flake, wantDirty) {
+		t.Fatalf("dirty flake.nix missing worktree URL %q:\n%s", wantDirty, flake)
+	}
+	if exists(filepath.Join(realTask, FlakeDir, cacheFile)) {
+		t.Fatal("lock-cache file kept for dirty worktree")
 	}
 }

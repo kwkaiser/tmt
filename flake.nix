@@ -1,32 +1,47 @@
 {
   description = "tmt cli";
 
-  inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    flake-utils.url = "github:numtide/flake-utils";
-  };
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
-  outputs = { self, nixpkgs, flake-utils }:
+  outputs =
+    { self, nixpkgs, ... }:
     let
-      envOr = name: fallback:
-        let value = builtins.getEnv name; in if value == "" then fallback else value;
+      lib = nixpkgs.lib;
+      eachSystem = lib.genAttrs lib.systems.flakeExposed;
+      pkgsFor = system: nixpkgs.legacyPackages.${system};
+
+      envOr =
+        name: fallback:
+        let
+          value = builtins.getEnv name;
+        in
+        if value == "" then fallback else value;
 
       version = envOr "VERSION" (self.shortRev or self.dirtyShortRev or "dev");
     in
-    flake-utils.lib.eachDefaultSystem
-      (system:
+    {
+      packages = eachSystem (
+        system:
         let
-          pkgs = nixpkgs.legacyPackages.${system};
+          pkgs = pkgsFor system;
         in
         {
-          packages.tmt = pkgs.callPackage ./nix/tmt.nix {
+          tmt = pkgs.callPackage ./nix/tmt.nix {
             src = ./.;
             inherit version;
           };
 
-          packages.default = self.packages.${system}.tmt;
+          default = self.packages.${system}.tmt;
+        }
+      );
 
-          devShells.default = pkgs.mkShell {
+      devShells = eachSystem (
+        system:
+        let
+          pkgs = pkgsFor system;
+        in
+        {
+          default = pkgs.mkShell {
             packages = with pkgs; [
               go
               gopls
@@ -35,7 +50,9 @@
               git
             ];
           };
-        })
+        }
+      );
+    }
     // {
       overlays.default = final: _: {
         tmt = final.callPackage ./nix/tmt.nix {
