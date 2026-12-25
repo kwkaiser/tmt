@@ -19,6 +19,7 @@ _tmt() {
   subcmds=(
     'create:interactively pick a base, topic and repos for a new task'
     'new:create a task with worktrees for the given repos'
+    'init:write the standard flake.nix template into a directory'
     'add:turn repos in a task into worktrees'
     'open:open the tmux session for a task'
     'ls:list tasks and worktree status'
@@ -49,6 +50,12 @@ _tmt() {
         '2:topic: ' \
         '*:repo:->repos'
       [[ "$state" == repos ]] && _tmt_repos base-repos "${line[1]}"
+      ;;
+    init)
+      _arguments -s \
+        '-f[overwrite an existing flake.nix]' \
+        '--description[flake description]:description: ' \
+        '1:directory:_directories'
       ;;
     add)
       _arguments -s \
