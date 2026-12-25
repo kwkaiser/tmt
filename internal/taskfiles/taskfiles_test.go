@@ -85,8 +85,8 @@ func TestWriteContext(t *testing.T) {
 	if got := read(t, filepath.Join(dir, "AGENTS.md")); got != want {
 		t.Fatalf("AGENTS.md =\n%s\nwant\n%s", got, want)
 	}
-	if got := read(t, filepath.Join(dir, "CLAUDE.md")); got != "@AGENTS.md\n" {
-		t.Fatalf("CLAUDE.md = %q; want an import of AGENTS.md", got)
+	if got, err := os.Readlink(filepath.Join(dir, "CLAUDE.md")); err != nil || got != "AGENTS.md" {
+		t.Fatalf("CLAUDE.md -> %q, %v; want symlink to AGENTS.md", got, err)
 	}
 }
 
@@ -228,7 +228,7 @@ func TestReadContext(t *testing.T) {
 
 func writeSkill(t *testing.T, root, repo, name string) {
 	t.Helper()
-	writeFile(t, filepath.Join(root, repo, ".claude", "skills", name, "SKILL.md"), repo+"/"+name)
+	writeFile(t, filepath.Join(root, repo, ".agents", "skills", name, "SKILL.md"), repo+"/"+name)
 }
 
 func readSkill(t *testing.T, dir, name string) string {
@@ -245,34 +245,36 @@ func TestWriteContextLinksSkills(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeSkill(t, dir, ".hidden", "secret")
-	writeFile(t, filepath.Join(dir, "a", ".claude", "skills", "notes", "README.md"), "x")
-	writeFile(t, filepath.Join(dir, "a", ".claude", "skills", "loose.md"), "x")
+	writeFile(t, filepath.Join(dir, "a", ".agents", "skills", "notes", "README.md"), "x")
+	writeFile(t, filepath.Join(dir, "a", ".agents", "skills", "loose.md"), "x")
 	if err := newAgent(nil).WriteContext(context.Background(), tmt.Task{Dir: dir, Topic: "foo"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{
-		"upkeep": "../../a/.claude/skills/upkeep",
-		"deploy": "../../b/.claude/skills/deploy",
+		"upkeep": "../../a/.agents/skills/upkeep",
+		"deploy": "../../b/.agents/skills/deploy",
 	} {
-		got, err := os.Readlink(filepath.Join(dir, ".claude", "skills", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got != want {
-			t.Fatalf("%s -> %q; want %q", name, got, want)
+		for _, outDir := range []string{".agents/skills", ".claude/skills"} {
+			got, err := os.Readlink(filepath.Join(dir, outDir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != want {
+				t.Fatalf("%s/%s -> %q; want %q", outDir, name, got, want)
+			}
 		}
 	}
 	if got := readSkill(t, dir, "deploy"); got != "b/deploy" {
 		t.Fatalf("deploy SKILL.md = %q", got)
 	}
-	entries, err := os.ReadDir(filepath.Join(dir, ".claude", "skills"))
+	entries, err := os.ReadDir(filepath.Join(dir, ".agents", "skills"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(entries) != 2 {
 		t.Fatalf("skills = %v; want deploy, upkeep", entries)
 	}
-	writeFile(t, filepath.Join(dir, "a", ".claude", "skills", "upkeep", "SKILL.md"), "edited")
+	writeFile(t, filepath.Join(dir, "a", ".agents", "skills", "upkeep", "SKILL.md"), "edited")
 	if got := readSkill(t, dir, "upkeep"); got != "edited" {
 		t.Fatalf("upkeep SKILL.md = %q; want edit reflected", got)
 	}
@@ -315,7 +317,7 @@ func TestWriteContextPrunesSkills(t *testing.T) {
 	if err := os.Symlink("/nowhere", foreign); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.RemoveAll(filepath.Join(dir, "a", ".claude", "skills", "gone")); err != nil {
+	if err := os.RemoveAll(filepath.Join(dir, "a", ".agents", "skills", "gone")); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -323,8 +325,10 @@ func TestWriteContextPrunesSkills(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := os.Lstat(filepath.Join(dir, ".claude", "skills", "gone")); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("lstat gone: %v; want not exist", err)
+	for _, outDir := range []string{".agents/skills", ".claude/skills"} {
+		if _, err := os.Lstat(filepath.Join(dir, outDir, "gone")); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("lstat %s/gone: %v; want not exist", outDir, err)
+		}
 	}
 	if got := readSkill(t, dir, "keep"); got != "a/keep" {
 		t.Fatalf("keep SKILL.md = %q", got)
@@ -341,8 +345,10 @@ func TestWriteContextPrunesSkills(t *testing.T) {
 	if err := a.WriteContext(context.Background(), task, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, ".claude", "skills")); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("stat skills: %v; want not exist", err)
+	for _, outDir := range []string{".agents/skills", ".claude/skills"} {
+		if _, err := os.Stat(filepath.Join(dir, outDir)); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("stat %s: %v; want not exist", outDir, err)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".claude", "settings.local.json")); err != nil {
 		t.Fatalf("settings.local.json: %v", err)

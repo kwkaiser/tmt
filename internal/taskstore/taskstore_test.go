@@ -183,7 +183,7 @@ func TestEntries(t *testing.T) {
 	if err := os.Symlink(filepath.Join(base, "gone"), filepath.Join(a.Dir, "dangling")); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(a.Dir, "CLAUDE.md"))
+	writeFile(t, filepath.Join(a.Dir, "AGENTS.md"))
 	writeFile(t, filepath.Join(a.Dir, ".mcp.json"))
 
 	got, err := s.Entries(t.Context(), a)

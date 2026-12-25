@@ -2,7 +2,9 @@ package taskfiles
 
 import (
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -29,7 +31,7 @@ func (a *Agent) WriteContext(ctx context.Context, t tmt.Task, worktrees []string
 	if err := os.WriteFile(filepath.Join(t.Dir, contextFile), []byte(RenderContext(t, worktrees)), 0o644); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(t.Dir, claudeFile), []byte("@"+contextFile+"\n"), 0o644); err != nil {
+	if err := linkClaudeFile(t.Dir); err != nil {
 		return err
 	}
 	if err := writeMCP(t.Dir); err != nil {
@@ -43,6 +45,17 @@ func (a *Agent) WriteContext(ctx context.Context, t tmt.Task, worktrees []string
 		return err
 	}
 	return WriteEnvFiles(t.Dir)
+}
+
+func linkClaudeFile(dir string) error {
+	path := filepath.Join(dir, claudeFile)
+	if target, err := os.Readlink(path); err == nil && target == contextFile {
+		return nil
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return os.Symlink(contextFile, path)
 }
 
 func (a *Agent) ReadContext(ctx context.Context, t tmt.Task) (string, error) {
