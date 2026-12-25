@@ -17,6 +17,7 @@ type Task struct {
 	Branch  string
 	Session string
 	Prompt  string
+	Self    string
 }
 
 type EntryKind int

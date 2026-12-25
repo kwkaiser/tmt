@@ -31,6 +31,12 @@ func (f *fakeApp) record(method string, args ...any) error {
 }
 
 func (f *fakeApp) New(_ context.Context, o tmt.NewOptions) error { return f.record("New", o) }
+func (f *fakeApp) Init(_ context.Context, o tmt.InitOptions) error {
+	return f.record("Init", o)
+}
+func (f *fakeApp) Refresh(_ context.Context, topic string) error {
+	return f.record("Refresh", topic)
+}
 func (f *fakeApp) Add(_ context.Context, topic string, repos []string) error {
 	return f.record("Add", topic, repos)
 }
@@ -109,6 +115,9 @@ func TestDispatch(t *testing.T) {
 		{[]string{"new", "web", "login", "api", "-B", "b"}, call{"New", []any{tmt.NewOptions{Base: "web", Topic: "login", Branch: "b", Repos: []string{"api"}}}}},
 		{[]string{"new", "-d", "--prompt", " fix it \n", "web", "login", "api"}, call{"New", []any{tmt.NewOptions{Base: "web", Topic: "login", Repos: []string{"api"}, Prompt: "fix it", Detach: true}}}},
 		{[]string{"new", "web", "login", "--detach"}, call{"New", []any{tmt.NewOptions{Base: "web", Topic: "login", Repos: []string{}, Detach: true}}}},
+		{[]string{"init"}, call{"Init", []any{tmt.InitOptions{}}}},
+		{[]string{"init", "-f", "--description", "x", "/t/repo"}, call{"Init", []any{tmt.InitOptions{Dir: "/t/repo", Description: "x", Force: true}}}},
+		{[]string{"__devshell", "login"}, call{"Refresh", []any{"login"}}},
 		{[]string{"add", "api"}, call{"Add", []any{"", []string{"api"}}}},
 		{[]string{"add", "-t", "login", "api", "ui"}, call{"Add", []any{"login", []string{"api", "ui"}}}},
 		{[]string{"open"}, call{"Open", []any{tmt.OpenOptions{}}}},
@@ -176,6 +185,7 @@ func TestArgErrors(t *testing.T) {
 	}{
 		{[]string{"new"}, "tmt: usage: tmt new [-d] [-B branch] [--agent-args args] [--prompt text | --prompt-file path] <base> <topic> [repo...]\n"},
 		{[]string{"new", "web"}, "tmt: usage: tmt new [-d] [-B branch] [--agent-args args] [--prompt text | --prompt-file path] <base> <topic> [repo...]\n"},
+		{[]string{"init", "a", "b"}, "tmt: usage: tmt init [-f] [--description text] [dir]\n"},
 		{[]string{"add"}, "tmt: usage: tmt add [-t topic] <repo...>\n"},
 		{[]string{"add", "-t", "login"}, "tmt: usage: tmt add [-t topic] <repo...>\n"},
 		{[]string{"open", "a", "b"}, "tmt: usage: tmt open [-d] [--agent-args args] [--prompt text | --prompt-file path] [topic]\n"},

@@ -4,13 +4,17 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"text/template"
 
@@ -22,9 +26,12 @@ const (
 	flakeFile = "flake.nix"
 	lockFile  = "flake.lock"
 	envrcFile = ".envrc"
+	cacheFile = "lock-cache"
 )
 
 var systems = []string{"aarch64-darwin", "aarch64-linux", "x86_64-darwin", "x86_64-linux"}
+
+var userCacheDir = os.UserCacheDir
 
 type Writer struct{}
 
@@ -34,16 +41,29 @@ func New() Writer {
 	return Writer{}
 }
 
+type follow struct {
+	Name   string
+	Target string
+}
+
 type repo struct {
 	Name     string
 	URL      string
-	Follows  string
+	Follows  []follow
+	inputs   []string
 	modified int64
 	hasPkgs  bool
+	stable   bool
+}
+
+type lockInfo struct {
+	modified int64
+	hasPkgs  bool
+	inputs   []string
 }
 
 func (Writer) Write(ctx context.Context, t tmt.Task) error {
-	repos, envs, err := scan(t.Dir)
+	repos, envs, err := scan(ctx, t)
 	if err != nil {
 		return err
 	}
@@ -54,25 +74,47 @@ func (Writer) Write(ctx context.Context, t tmt.Task) error {
 		}
 	}
 	flakeDir := filepath.Join(t.Dir, FlakeDir)
+	var flake []byte
 	if primary < 0 {
 		repos = nil
 		if err := os.RemoveAll(flakeDir); err != nil {
 			return err
 		}
 	} else {
+		primaryInputs := make(map[string]bool, len(repos[primary].inputs))
+		for _, name := range repos[primary].inputs {
+			primaryInputs[name] = true
+		}
 		for i := range repos {
-			if i != primary && repos[i].hasPkgs {
-				repos[i].Follows = repos[primary].Name + "/nixpkgs"
+			if i == primary {
+				continue
+			}
+			follows := map[string]string{}
+			if repos[i].hasPkgs {
+				follows["nixpkgs"] = repos[primary].Name + "/nixpkgs"
+			}
+			for _, name := range repos[i].inputs {
+				if name == "self" || name == "nixpkgs" {
+					continue
+				}
+				if primaryInputs[name] {
+					follows[name] = repos[primary].Name + "/" + name
+				}
+			}
+			names := make([]string, 0, len(follows))
+			for name := range follows {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+			for _, name := range names {
+				repos[i].Follows = append(repos[i].Follows, follow{Name: name, Target: follows[name]})
 			}
 		}
-		flake, err := renderFlake(repos, repos[primary].Name)
+		flake, err = renderFlake(repos, repos[primary].Name)
 		if err != nil {
 			return err
 		}
 		if err := os.MkdirAll(flakeDir, 0o755); err != nil {
-			return err
-		}
-		if err := writeIfChanged(filepath.Join(flakeDir, flakeFile), flake); err != nil {
 			return err
 		}
 	}
@@ -83,11 +125,75 @@ func (Writer) Write(ctx context.Context, t tmt.Task) error {
 		}
 		return nil
 	}
-	return writeIfChanged(envrc, renderEnvrc(repos, envs))
+	refresh := ""
+	if t.Topic != "" {
+		self := t.Self
+		if self == "" {
+			self = "tmt"
+		}
+		refresh = shellQuote(self) + " __devshell " + shellQuote(t.Topic)
+	}
+	envrcData := renderEnvrc(repos, envs, refresh)
+	if _, err := writeFileIfChanged(envrc, envrcData); err != nil {
+		return err
+	}
+	if primary < 0 {
+		return nil
+	}
+	flakePath := filepath.Join(flakeDir, flakeFile)
+	flakeChanged, err := writeFileIfChanged(flakePath, flake)
+	if err != nil {
+		return err
+	}
+	cachePath := ""
+	if allStable(repos) {
+		if p, err := lockCachePath(flake); err == nil {
+			cachePath = p
+		}
+	}
+	cachePathFile := filepath.Join(flakeDir, cacheFile)
+	if cachePath != "" {
+		if _, err := writeFileIfChanged(cachePathFile, []byte(cachePath+"\n")); err != nil {
+			return err
+		}
+		if data, err := os.ReadFile(cachePath); err == nil {
+			lockPath := filepath.Join(flakeDir, lockFile)
+			if flakeChanged {
+				return os.WriteFile(lockPath, data, 0o644)
+			}
+			if _, err := os.Stat(lockPath); errors.Is(err, fs.ErrNotExist) {
+				return os.WriteFile(lockPath, data, 0o644)
+			}
+		}
+	} else if err := os.Remove(cachePathFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
-func scan(dir string) ([]repo, []string, error) {
-	entries, err := os.ReadDir(dir)
+func lockCachePath(flake []byte) (string, error) {
+	dir, err := userCacheDir()
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(flake)
+	return filepath.Join(dir, "tmt", "locks", hex.EncodeToString(sum[:]), lockFile), nil
+}
+
+func allStable(repos []repo) bool {
+	if len(repos) == 0 {
+		return false
+	}
+	for _, r := range repos {
+		if !r.stable {
+			return false
+		}
+	}
+	return true
+}
+
+func scan(ctx context.Context, t tmt.Task) ([]repo, []string, error) {
+	entries, err := os.ReadDir(t.Dir)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -97,7 +203,7 @@ func scan(dir string) ([]repo, []string, error) {
 		if strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		path := filepath.Join(dir, e.Name())
+		path := filepath.Join(t.Dir, e.Name())
 		envs = append(envs, dotenvs(e.Name(), filepath.Join(path, envrcFile))...)
 		if e.Type()&fs.ModeSymlink != 0 || !definesShell(filepath.Join(path, flakeFile)) {
 			continue
@@ -106,20 +212,59 @@ func scan(dir string) ([]repo, []string, error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		r := repo{
-			Name: e.Name(),
-			URL:  (&url.URL{Scheme: "git+file", Path: real}).String(),
-		}
-		r.modified, r.hasPkgs = nixpkgsAge(filepath.Join(path, lockFile))
-		repos = append(repos, r)
+		inputURL, stable := repoURL(ctx, t.Base, e.Name(), path, real)
+		info := readLock(filepath.Join(path, lockFile))
+		repos = append(repos, repo{
+			Name:     e.Name(),
+			URL:      inputURL,
+			inputs:   info.inputs,
+			modified: info.modified,
+			hasPkgs:  info.hasPkgs,
+			stable:   stable,
+		})
 	}
 	return repos, envs, nil
 }
 
-func nixpkgsAge(path string) (int64, bool) {
+func repoURL(ctx context.Context, base, name, path, real string) (string, bool) {
+	if base != "" {
+		if rev, ok := cleanRev(ctx, path); ok {
+			basePath := filepath.Join(base, name)
+			if resolved, err := filepath.EvalSymlinks(basePath); err == nil {
+				basePath = resolved
+			}
+			u := url.URL{Scheme: "git+file", Path: basePath}
+			q := u.Query()
+			q.Set("rev", rev)
+			u.RawQuery = q.Encode()
+			return u.String(), true
+		}
+	}
+	return (&url.URL{Scheme: "git+file", Path: real}).String(), false
+}
+
+func cleanRev(ctx context.Context, path string) (string, bool) {
+	cmd := exec.CommandContext(ctx, "git", "-C", path, "status", "--porcelain")
+	out, err := cmd.Output()
+	if err != nil || len(bytes.TrimSpace(out)) > 0 {
+		return "", false
+	}
+	cmd = exec.CommandContext(ctx, "git", "-C", path, "rev-parse", "HEAD")
+	out, err = cmd.Output()
+	if err != nil {
+		return "", false
+	}
+	rev := strings.TrimSpace(string(out))
+	if rev == "" {
+		return "", false
+	}
+	return rev, true
+}
+
+func readLock(path string) lockInfo {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return 0, false
+		return lockInfo{}
 	}
 	var lock struct {
 		Root  string `json:"root"`
@@ -131,21 +276,28 @@ func nixpkgsAge(path string) (int64, bool) {
 		} `json:"nodes"`
 	}
 	if err := json.Unmarshal(data, &lock); err != nil {
-		return 0, false
+		return lockInfo{}
 	}
 	root, ok := lock.Nodes[lock.Root]
 	if !ok {
-		return 0, false
+		return lockInfo{}
 	}
+	info := lockInfo{}
+	for name := range root.Inputs {
+		info.inputs = append(info.inputs, name)
+	}
+	sort.Strings(info.inputs)
 	var node string
 	if err := json.Unmarshal(root.Inputs["nixpkgs"], &node); err != nil {
-		return 0, false
+		return info
 	}
 	n, ok := lock.Nodes[node]
 	if !ok {
-		return 0, false
+		return info
 	}
-	return n.Locked.LastModified, true
+	info.modified = n.Locked.LastModified
+	info.hasPkgs = true
+	return info
 }
 
 var dotenvLine = regexp.MustCompile(`^\s*(dotenv_if_exists|dotenv)(?:\s+(\S+))?\s*$`)
@@ -181,8 +333,8 @@ var flakeTmpl = template.Must(template.New("flake").Funcs(template.FuncMap{"nix"
 {{- range .Repos}}
     {{nix .Name}} = {
       url = {{nix .URL}};
-{{- if .Follows}}
-      inputs.nixpkgs.follows = {{nix .Follows}};
+{{- range .Follows}}
+      inputs.{{.Name}}.follows = {{nix .Target}};
 {{- end}}
     };
 {{- end}}
@@ -213,7 +365,7 @@ func renderFlake(repos []repo, primary string) ([]byte, error) {
 	return buf.Bytes(), err
 }
 
-func renderEnvrc(repos []repo, envs []string) []byte {
+func renderEnvrc(repos []repo, envs []string, refresh string) []byte {
 	var b strings.Builder
 	inputs := []string{envrcFile, FlakeDir + "/" + flakeFile}
 	for _, r := range repos {
@@ -225,7 +377,16 @@ func renderEnvrc(repos []repo, envs []string) []byte {
 		lock := FlakeDir + "/" + lockFile
 		b.WriteString("for f in " + strings.Join(inputs, " ") + "; do\n")
 		b.WriteString("  if [[ ! -e " + lock + " || $f -nt " + lock + " ]]; then\n")
-		b.WriteString("    nix flake update --flake ./" + FlakeDir + " && touch " + lock + "\n")
+		if refresh != "" {
+			b.WriteString("    " + refresh + "\n")
+		}
+		b.WriteString("    if [[ ! -e " + lock + " || " + FlakeDir + "/" + flakeFile + " -nt " + lock + " || $f -nt " + lock + " ]]; then\n")
+		b.WriteString("      nix flake update --flake ./" + FlakeDir + " && touch " + lock + "\n")
+		b.WriteString("      if [[ -f " + FlakeDir + "/" + cacheFile + " ]]; then\n")
+		b.WriteString("        cache=$(cat " + FlakeDir + "/" + cacheFile + ")\n")
+		b.WriteString("        mkdir -p \"$(dirname \"$cache\")\" && cp " + lock + " \"$cache\"\n")
+		b.WriteString("      fi\n")
+		b.WriteString("    fi\n")
 		b.WriteString("    break\n")
 		b.WriteString("  fi\n")
 		b.WriteString("done\n")
@@ -260,9 +421,12 @@ func definesShell(path string) bool {
 	return err == nil && bytes.Contains(data, []byte("devShell"))
 }
 
-func writeIfChanged(path string, data []byte) error {
+func writeFileIfChanged(path string, data []byte) (bool, error) {
 	if cur, err := os.ReadFile(path); err == nil && bytes.Equal(cur, data) {
-		return nil
+		return false, nil
 	}
-	return os.WriteFile(path, data, 0o644)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return false, err
+	}
+	return true, nil
 }

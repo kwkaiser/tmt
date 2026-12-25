@@ -67,7 +67,19 @@ The `tmt-fork` OpenCode plugin calls `tmt __fork --dir <location>` from the sess
 
 ## Task dev shell
 
-Repos whose `flake.nix` defines a `devShell` are combined into `<task>/.tmt-flake`, with every repo following the newest locked `nixpkgs`. The task `.envrc` loads it via `use flake`, refreshing `.tmt-flake/flake.lock` only when a repo's `flake.nix`/`flake.lock` is newer than it, repeats each repo's `dotenv`/`dotenv_if_exists` lines, and is `direnv allow`ed; the root agent window runs under `direnv exec`. Each allowed `.envrc` (task root and new worktrees) is warmed with a detached `direnv exec <dir> true` so the dev shell is cached before a shell opens. Conflicting tools resolve to a single version; open a repo's own window for its exact toolchain.
+Repos whose `flake.nix` defines a `devShell` are combined into `<task>/.tmt-flake`, with every repo following the primary repo's `nixpkgs` and any matching non-nixpkgs inputs. For clean worktrees the generated flake points at the base repo's object database with the worktree's HEAD revision (`git+file://<base>/<repo>?rev=<sha>`) so the generated flake is identical across tasks; dirty worktrees fall back to their worktree path. The guarding lock for a stable flake is cached under `$XDG_CACHE_HOME/tmt/locks` (or the platform cache directory) keyed by the generated flake, and `tmt __devshell` refreshes the generated flake from `.envrc` when a watched repo file changes.
+
+The task `.envrc` loads it via `use flake`, refreshing `.tmt-flake/flake.lock` only when a repo's `flake.nix`/`flake.lock` is newer than it, repeats each repo's `dotenv`/`dotenv_if_exists` lines, and is `direnv allow`ed; the root agent window runs under `direnv exec`. Allowed repo `.envrc`s are not pre-warmed separately; the task root `.envrc` is warmed with a detached `direnv exec <dir> true` so the combined dev shell is cached before a shell opens. Conflicting tools resolve to a single version; open a repo's own window for its exact toolchain.
+
+## Standard flake template
+
+`tmt init [dir]` writes a standard `flake.nix` using `lib.genAttrs lib.systems.flakeExposed` and `nixpkgs.legacyPackages.${system}`, with no `flake-utils` input:
+
+```sh
+tmt init --description "my repo dev shell" ~/src/repo
+```
+
+Pass `-f` to overwrite an existing `flake.nix`.
 
 ## Home Manager
 

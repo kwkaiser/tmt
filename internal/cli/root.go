@@ -21,6 +21,7 @@ var version = "dev"
 const usage = `usage:
   tmt create
   tmt new [-d] [-B branch] [--agent-args args] [--prompt text | --prompt-file path] <base> <topic> [repo...]
+  tmt init [-f] [--description text] [dir]
   tmt add [-t topic] <repo...>
   tmt open [-d] [--agent-args args] [--prompt text | --prompt-file path] [topic]
   tmt ls [-p] [--json]
@@ -40,6 +41,8 @@ var errUsage = errors.New("usage")
 
 type app interface {
 	New(ctx context.Context, o tmt.NewOptions) error
+	Init(ctx context.Context, o tmt.InitOptions) error
+	Refresh(ctx context.Context, topic string) error
 	Add(ctx context.Context, topic string, repos []string) error
 	Open(ctx context.Context, o tmt.OpenOptions) error
 	Ls(ctx context.Context, o tmt.LsOptions) error
@@ -199,6 +202,16 @@ func newRootCmd(build factory) *cobra.Command {
 	newAgent.register(newCmd)
 	root.AddCommand(newCmd)
 
+	var initForce bool
+	var initDescription string
+	initCmd := sub("init [-f] [--description text] [dir]", "write the standard flake.nix template into a directory", 0, 1,
+		func(ctx context.Context, a app, args []string) error {
+			return a.Init(ctx, tmt.InitOptions{Dir: arg(args, 0), Description: initDescription, Force: initForce})
+		})
+	initCmd.Flags().StringVar(&initDescription, "description", "", "flake description")
+	initCmd.Flags().BoolVarP(&initForce, "force", "f", false, "overwrite an existing flake.nix")
+	root.AddCommand(initCmd)
+
 	var addTopic string
 	addCmd := sub("add [-t topic] <repo...>", "turn repos in a task into worktrees", 1, -1,
 		func(ctx context.Context, a app, args []string) error { return a.Add(ctx, addTopic, args) })
@@ -282,6 +295,11 @@ func newRootCmd(build factory) *cobra.Command {
 	fillCmd.Aliases = []string{"_fill"}
 	fillCmd.DisableFlagParsing = true
 	root.AddCommand(fillCmd)
+
+	devshellCmd := sub("__devshell [topic]", "", 0, 1,
+		func(ctx context.Context, a app, args []string) error { return a.Refresh(ctx, arg(args, 0)) })
+	devshellCmd.Hidden = true
+	root.AddCommand(devshellCmd)
 
 	worktreeCmd := &cobra.Command{
 		Use:    "__worktree",
