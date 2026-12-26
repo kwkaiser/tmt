@@ -31,7 +31,7 @@ buildGoModule {
   pname = "tmt";
   inherit version src;
 
-  vendorHash = "sha256-LNU1+1KvZo8lc9jIXQzuHM491tPFF3XjymUJvRDvLDo=";
+  vendorHash = "sha256-H0goKfO+5rqeYF5qJy7nvVjgAplrNJM54DxaGYaa1M8=";
   proxyVendor = true;
   overrideModAttrs = _: { name = "tmt-go-modules-${depsKey}"; };
 
