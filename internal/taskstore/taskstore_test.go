@@ -7,18 +7,16 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"git.kwkaiser.io/kwkaiser/tmt/internal/tmt"
 )
 
 func newTask(root, base, name string) tmt.Task {
 	return tmt.Task{
-		Dir:     filepath.Join(root, filepath.Base(base), name),
-		Topic:   name,
-		Base:    base,
-		Branch:  "u/me/" + name + "-1",
-		Session: name,
+		Dir:    filepath.Join(root, filepath.Base(base), name),
+		Topic:  name,
+		Base:   base,
+		Branch: "u/me/" + name + "-1",
 	}
 }
 
@@ -68,7 +66,7 @@ func TestCreateListRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "topic=alpha\nbase=/src/api\nbranch=u/me/alpha-1\nsession=alpha\n"
+	want := "topic=alpha\nbase=/src/api\nbranch=u/me/alpha-1\n"
 	if string(data) != want {
 		t.Fatalf(".tmt = %q; want %q", data, want)
 	}
@@ -87,8 +85,8 @@ func TestListMissingRoot(t *testing.T) {
 }
 
 func TestDecodeTolerant(t *testing.T) {
-	got := decode([]byte("\nextra=1\ntopic=a\n\nbase=/b\nsession=s\nbranch=x=y\n"))
-	want := tmt.Task{Topic: "a", Base: "/b", Branch: "x=y", Session: "s"}
+	got := decode([]byte("\nextra=1\ntopic=a\n\nbase=/b\nbranch=x=y\n"))
+	want := tmt.Task{Topic: "a", Base: "/b", Branch: "x=y"}
 	if got != want {
 		t.Fatalf("decode = %+v; want %+v", got, want)
 	}
@@ -123,28 +121,6 @@ func TestByTopic(t *testing.T) {
 	}
 	if want := "expected exactly one task named 'dup', found 2"; err.Error() != want {
 		t.Fatalf("ByTopic(dup) err = %q; want %q", err, want)
-	}
-}
-
-func TestBySession(t *testing.T) {
-	root := t.TempDir()
-	s := New(root)
-	a := newTask(root, "/src/api", "alpha")
-	a.Session = "sess-a"
-	mustCreate(t, s, a)
-	mustCreate(t, s, newTask(root, "/src/api", "beta"))
-
-	got, err := s.BySession(t.Context(), "sess-a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != a {
-		t.Fatalf("BySession = %+v; want %+v", got, a)
-	}
-	for _, q := range []string{"", "missing"} {
-		if _, err := s.BySession(t.Context(), q); !errors.Is(err, tmt.ErrTaskNotFound) {
-			t.Fatalf("BySession(%q) err = %v; want ErrTaskNotFound", q, err)
-		}
 	}
 }
 
@@ -308,68 +284,5 @@ func TestRemove(t *testing.T) {
 	}
 	if _, err := os.Stat(y.Dir); err != nil {
 		t.Fatalf("sibling removed: %v", err)
-	}
-}
-
-func TestPromptRoundTrip(t *testing.T) {
-	root := t.TempDir()
-	s := New(root)
-	task := newTask(root, "/src/api", "alpha")
-	task.Prompt = "fix the bug\nthen add tests\n"
-	mustCreate(t, s, task)
-
-	got, err := s.ByTopic(t.Context(), "alpha")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != task {
-		t.Fatalf("ByTopic = %+v; want %+v", got, task)
-	}
-	entries, err := s.Entries(t.Context(), task)
-	if err != nil || len(entries) != 0 {
-		t.Fatalf("Entries = %v, %v; want none", entries, err)
-	}
-
-	if err := s.SetPrompt(t.Context(), task, "again"); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := s.ByTopic(t.Context(), "alpha"); got.Prompt != "again" {
-		t.Fatalf("Prompt = %q; want again", got.Prompt)
-	}
-	if err := s.SetPrompt(t.Context(), task, ""); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(task.Dir, tmt.PromptFile)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("prompt file still present: %v", err)
-	}
-	if err := s.SetPrompt(t.Context(), task, ""); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestStatusRoundTrip(t *testing.T) {
-	root := t.TempDir()
-	s := New(root)
-	task := newTask(root, "/src/api", "alpha")
-	mustCreate(t, s, task)
-
-	if _, ok, err := s.Status(t.Context(), task); err != nil || ok {
-		t.Fatalf("Status = %v, %v; want none", ok, err)
-	}
-	when := time.Date(2026, 11, 28, 12, 30, 0, 0, time.UTC)
-	want := tmt.TaskStatus{State: tmt.StateBlocked, Message: "need review on api", Updated: when}
-	if err := s.SetStatus(t.Context(), task, tmt.TaskStatus{State: tmt.StateBlocked, Message: "need review\non  api", Updated: when}); err != nil {
-		t.Fatal(err)
-	}
-	got, ok, err := s.Status(t.Context(), task)
-	if err != nil || !ok {
-		t.Fatalf("Status = %v, %v", ok, err)
-	}
-	if !got.Updated.Equal(want.Updated) || got.State != want.State || got.Message != want.Message {
-		t.Fatalf("Status = %+v; want %+v", got, want)
-	}
-	entries, err := s.Entries(t.Context(), task)
-	if err != nil || len(entries) != 0 {
-		t.Fatalf("Entries = %v, %v; want none", entries, err)
 	}
 }

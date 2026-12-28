@@ -17,19 +17,12 @@ _tmt() {
   typeset -A opt_args
   local -a subcmds
   subcmds=(
-    'create:interactively pick a base, topic and repos for a new task'
     'new:create a task with worktrees for the given repos'
     'init:write the standard flake.nix template into a directory'
     'add:turn repos in a task into worktrees'
-    'open:open the tmux session for a task'
     'ls:list tasks and worktree status'
     'fresh:fetch and fast-forward the default branch of every repo in a base'
-    'done:remove a task and its worktrees'
-    'close:close the current session, running tmt done if it belongs to a task'
-    'gc:remove tasks whose PRs are merged or closed'
-    'pick:pick a repo in the current task, or a task'
-    'switch:pick any task and open its session'
-    'window:focus or open a named window, optionally running a command in it'
+    'rm:remove a task and its worktrees'
   )
 
   if (( CURRENT == 2 )); then
@@ -63,23 +56,10 @@ _tmt() {
         '*:repo:->repos'
       [[ "$state" == repos ]] && _tmt_repos task-repos "${opt_args[-t]:-}"
       ;;
-    open)
-      _arguments '1:task:_tmt_tasks'
-      ;;
     fresh)
       _arguments '1:base (directory or zoxide query):_directories'
       ;;
-    ls)
-      _arguments '-p[include GitHub PR state]'
-      ;;
-    window)
-      _arguments -s \
-        '-s[session name or herdr workspace id]:session: ' \
-        '-C[directory for a new window or pane]:directory:_directories' \
-        '1:window name: ' \
-        '*::command:_normal'
-      ;;
-    done)
+    rm)
       _arguments -s \
         '-f[remove even with uncommitted or unpushed work]' \
         '-y[skip confirmation]' \

@@ -17,15 +17,10 @@ const (
 )
 
 type Agent struct {
-	Cmd  string
 	Warn io.Writer
 }
 
-var _ tmt.Agent = (*Agent)(nil)
-
-func (a *Agent) Command(_, promptFile string) string {
-	return Command(a.Cmd, promptFile)
-}
+var _ tmt.ContextWriter = (*Agent)(nil)
 
 func (a *Agent) WriteContext(ctx context.Context, t tmt.Task, worktrees []string) error {
 	if err := os.WriteFile(filepath.Join(t.Dir, contextFile), []byte(RenderContext(t, worktrees)), 0o644); err != nil {
@@ -56,12 +51,4 @@ func linkClaudeFile(dir string) error {
 		return err
 	}
 	return os.Symlink(contextFile, path)
-}
-
-func (a *Agent) ReadContext(ctx context.Context, t tmt.Task) (string, error) {
-	data, err := os.ReadFile(filepath.Join(t.Dir, contextFile))
-	if err != nil {
-		return "", err
-	}
-	return string(data), nil
 }

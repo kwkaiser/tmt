@@ -2,10 +2,7 @@
 , buildGoModule
 , installShellFiles
 , writeText
-, tmux
 , git
-, gh
-, tea
 , zoxide
 , src
 , version ? "dev"
@@ -18,7 +15,7 @@ let
     package cli
 
     func init() {
-    	bundledPath = ${builtins.toJSON (lib.makeBinPath [ tmux git gh tea zoxide ])}
+    	bundledPath = ${builtins.toJSON (lib.makeBinPath [ git zoxide ])}
     	bundledEnv = map[string]string{
     ${lib.concatStrings (lib.mapAttrsToList (name: value: "\t\t${builtins.toJSON name}: ${builtins.toJSON value},\n") wrapperEnv)}	}
     }
@@ -28,10 +25,10 @@ let
     (builtins.readFile (src + "/go.mod") + builtins.readFile (src + "/go.sum")));
 in
 buildGoModule {
-  pname = "tmt";
+  pname = if mainProgram == "tmt" then "tmt" else mainProgram;
   inherit version src;
 
-  vendorHash = "sha256-LNU1+1KvZo8lc9jIXQzuHM491tPFF3XjymUJvRDvLDo=";
+  vendorHash = "sha256-/711S1t6a7nb60ZIEkxBhuSClKBWNIoCyFiNA2uzKa8=";
   proxyVendor = true;
   overrideModAttrs = _: { name = "tmt-go-modules-${depsKey}"; };
 
@@ -51,7 +48,8 @@ buildGoModule {
   nativeBuildInputs = [ installShellFiles ];
 
   postInstall = ''
-    installShellCompletion --zsh completions/_tmt
+    sed 's/tmt/${mainProgram}/g' completions/_tmt > completion.zsh
+    installShellCompletion --cmd ${mainProgram} --zsh completion.zsh
   '' + lib.optionalString (mainProgram != "tmt") ''
     mv $out/bin/tmt $out/bin/${mainProgram}
   '';

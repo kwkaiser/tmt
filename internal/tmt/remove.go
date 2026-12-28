@@ -30,27 +30,13 @@ func (a *App) removeTask(ctx context.Context, t Task, o removeOptions) error {
 		return err
 	}
 
-	needPR := make([]bool, len(wts))
-	var refs []branchRef
-	for i, s := range states {
-		if (s.Own > 0 || s.Unpushed > 0) && (s.Dirty == 0 || o.force || o.promptForce) {
-			needPR[i] = true
-			refs = append(refs, branchRef{Src: filepath.Join(t.Base, wts[i]), Branch: s.Branch})
-		}
-	}
-	prs := a.newPRCache()
-	prs.prefetch(ctx, refs)
-
 	blocked := false
 	for i, r := range wts {
-		if needPR[i] {
-			states[i].PR = prs.state(ctx, filepath.Join(t.Base, r), states[i].Branch)
-		}
 		if s := states[i]; s.Orphaned {
 			a.warnf("%s is orphaned from %s, cannot check for changes", r, filepath.Join(t.Base, r))
 			blocked = true
 		} else if !s.safe() {
-			a.warnf("%s has dirty:%d unpushed:%d pr:%s", r, s.Dirty, s.Unpushed, s.PR)
+			a.warnf("%s has dirty:%d unpushed:%d", r, s.Dirty, s.Unpushed)
 			blocked = true
 		}
 	}
@@ -81,7 +67,7 @@ func (a *App) removeTask(ctx context.Context, t Task, o removeOptions) error {
 			return err
 		}
 		s := states[i]
-		if s.Own == 0 || s.PR.Done() {
+		if s.Own == 0 || o.force {
 			if err := src.DeleteBranch(ctx, s.Branch); err != nil {
 				return err
 			}
@@ -99,52 +85,19 @@ func (a *App) removeTask(ctx context.Context, t Task, o removeOptions) error {
 	} else if len(left) > 0 {
 		return fmt.Errorf("worktrees remain in %s, not deleting it", t.Dir)
 	}
-	if err := a.Tasks.Remove(ctx, t); err != nil {
-		return err
-	}
-	if !a.muxEnabled() {
-		return nil
-	}
-	return a.Mux.KillSession(ctx, t.Session)
+	return a.Tasks.Remove(ctx, t)
 }
 
-type DoneOptions struct {
+type RmOptions struct {
 	Topic string
 	Force bool
 	Yes   bool
 }
 
-func (a *App) Done(ctx context.Context, o DoneOptions) error {
+func (a *App) Rm(ctx context.Context, o RmOptions) error {
 	t, err := a.resolveTask(ctx, o.Topic)
 	if err != nil {
 		return err
 	}
 	return a.removeTask(ctx, t, removeOptions{force: o.Force, promptForce: !o.Yes})
-}
-
-func (a *App) Close(ctx context.Context, yes bool) error {
-	if !a.muxEnabled() {
-		return ErrMuxDisabled
-	}
-	session, err := a.Mux.CurrentSession(ctx)
-	if err != nil {
-		return err
-	}
-	if session == "" {
-		return errors.New("not inside a mux session")
-	}
-	t, err := a.Tasks.BySession(ctx, session)
-	if errors.Is(err, ErrTaskNotFound) {
-		if !yes {
-			ok, err := a.Prompt.Confirm(ctx, fmt.Sprintf("close %s?", session))
-			if err != nil || !ok {
-				return err
-			}
-		}
-		return a.Mux.KillSession(ctx, session)
-	}
-	if err != nil {
-		return err
-	}
-	return a.removeTask(ctx, t, removeOptions{promptForce: !yes})
 }

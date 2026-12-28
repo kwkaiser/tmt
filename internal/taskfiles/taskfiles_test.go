@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,7 +14,7 @@ import (
 )
 
 func newAgent(warn *strings.Builder) *taskfiles.Agent {
-	return &taskfiles.Agent{Cmd: "ccp", Warn: warn}
+	return &taskfiles.Agent{Warn: warn}
 }
 
 func writeFile(t *testing.T, path, content string) {
@@ -35,35 +34,6 @@ func read(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(data)
-}
-
-func TestCommand(t *testing.T) {
-	dir := t.TempDir()
-	a := newAgent(nil)
-	if got := a.Command(dir, ""); got != "ccp" {
-		t.Fatalf("Command = %q; want ccp", got)
-	}
-	if got, want := a.Command(dir, "/t/it's/.tmt-prompt"), `ccp "$(cat '/t/it'\''s/.tmt-prompt')"`; got != want {
-		t.Fatalf("Command = %q; want %q", got, want)
-	}
-	writeFile(t, filepath.Join(dir, ".env.mcp"), "A=1\n")
-	if got := a.Command(dir, ""); got != "ccp" {
-		t.Fatalf("Command with .env.mcp = %q; want ccp", got)
-	}
-}
-
-func TestCommandPromptRunsInShell(t *testing.T) {
-	dir := t.TempDir()
-	prompt := "fix the \"login\" bug\nthen run $HOME `tests` 'now'"
-	path := filepath.Join(dir, ".tmt-prompt")
-	writeFile(t, path, prompt)
-	out, err := exec.Command("sh", "-c", taskfiles.Command("printf %s", path)).Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(out) != prompt {
-		t.Fatalf("agent got %q; want %q", out, prompt)
-	}
 }
 
 func TestWriteContext(t *testing.T) {
@@ -87,18 +57,6 @@ func TestWriteContext(t *testing.T) {
 	}
 	if got, err := os.Readlink(filepath.Join(dir, "CLAUDE.md")); err != nil || got != "AGENTS.md" {
 		t.Fatalf("CLAUDE.md -> %q, %v; want symlink to AGENTS.md", got, err)
-	}
-}
-
-func TestWriteContextRecordsPrompt(t *testing.T) {
-	dir := t.TempDir()
-	task := tmt.Task{Dir: dir, Topic: "foo", Base: "/src", Branch: "b", Prompt: "  fix the login bug\nand add tests\n"}
-	if err := newAgent(nil).WriteContext(context.Background(), task, []string{"api"}); err != nil {
-		t.Fatal(err)
-	}
-	got := read(t, filepath.Join(dir, "AGENTS.md"))
-	if want := "this task.\n\n## Initial prompt\n\nfix the login bug\nand add tests\n"; !strings.HasSuffix(got, want) {
-		t.Fatalf("AGENTS.md =\n%s\nwant suffix\n%s", got, want)
 	}
 }
 
@@ -211,18 +169,6 @@ func TestWriteContextMergesEnv(t *testing.T) {
 				t.Fatalf("stat %s: %v; want not exist", name, err)
 			}
 		})
-	}
-}
-
-func TestReadContext(t *testing.T) {
-	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "AGENTS.md"), "hello\n")
-	got, err := newAgent(nil).ReadContext(context.Background(), tmt.Task{Dir: dir})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != "hello\n" {
-		t.Fatalf("ReadContext = %q", got)
 	}
 }
 

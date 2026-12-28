@@ -10,16 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
-	"git.kwkaiser.io/kwkaiser/tmt/internal/taskfiles"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/tmt"
 )
 
-const (
-	metaFile   = ".tmt"
-	statusFile = ".tmt-status"
-)
+const metaFile = ".tmt"
 
 type Store struct {
 	Root string
@@ -89,22 +84,6 @@ func (e topicError) Is(target error) bool {
 	return e.found == 0 && target == tmt.ErrTaskNotFound
 }
 
-func (s *Store) BySession(ctx context.Context, session string) (tmt.Task, error) {
-	if session == "" {
-		return tmt.Task{}, tmt.ErrTaskNotFound
-	}
-	tasks, err := s.List(ctx)
-	if err != nil {
-		return tmt.Task{}, err
-	}
-	for _, t := range tasks {
-		if t.Session == session {
-			return t, nil
-		}
-	}
-	return tmt.Task{}, tmt.ErrTaskNotFound
-}
-
 func (s *Store) Containing(ctx context.Context, path string) (tmt.Task, error) {
 	d, err := filepath.Abs(path)
 	if err != nil {
@@ -135,60 +114,7 @@ func (s *Store) Create(ctx context.Context, t tmt.Task) error {
 		f.Close()
 		return err
 	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return s.SetPrompt(ctx, t, t.Prompt)
-}
-
-func (s *Store) SetPrompt(ctx context.Context, t tmt.Task, prompt string) error {
-	path := filepath.Join(t.Dir, tmt.PromptFile)
-	if prompt == "" {
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		return nil
-	}
-	return taskfiles.WriteAtomic(path, []byte(prompt), 0o644)
-}
-
-func (s *Store) SetStatus(ctx context.Context, t tmt.Task, st tmt.TaskStatus) error {
-	var b bytes.Buffer
-	fmt.Fprintf(&b, "state=%s\n", st.State)
-	if !st.Updated.IsZero() {
-		fmt.Fprintf(&b, "updated=%s\n", st.Updated.UTC().Format(time.RFC3339))
-	}
-	fmt.Fprintf(&b, "message=%s\n", strings.Join(strings.Fields(st.Message), " "))
-	return taskfiles.WriteAtomic(filepath.Join(t.Dir, statusFile), b.Bytes(), 0o644)
-}
-
-func (s *Store) Status(ctx context.Context, t tmt.Task) (tmt.TaskStatus, bool, error) {
-	data, err := os.ReadFile(filepath.Join(t.Dir, statusFile))
-	if errors.Is(err, fs.ErrNotExist) {
-		return tmt.TaskStatus{}, false, nil
-	}
-	if err != nil {
-		return tmt.TaskStatus{}, false, err
-	}
-	var st tmt.TaskStatus
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	for sc.Scan() {
-		key, value, ok := strings.Cut(sc.Text(), "=")
-		if !ok {
-			continue
-		}
-		switch key {
-		case "state":
-			st.State = tmt.AgentState(value)
-		case "message":
-			st.Message = value
-		case "updated":
-			if ts, err := time.Parse(time.RFC3339, value); err == nil {
-				st.Updated = ts
-			}
-		}
-	}
-	return st, st.State != "", nil
+	return f.Close()
 }
 
 func (s *Store) Remove(ctx context.Context, t tmt.Task) error {
@@ -295,13 +221,6 @@ func load(dir string) (tmt.Task, error) {
 	}
 	t := decode(data)
 	t.Dir = dir
-	prompt, err := os.ReadFile(filepath.Join(dir, tmt.PromptFile))
-	switch {
-	case err == nil:
-		t.Prompt = string(prompt)
-	case !errors.Is(err, fs.ErrNotExist):
-		return tmt.Task{}, err
-	}
 	if t.Topic == "" {
 		t.Topic = filepath.Base(dir)
 	}
@@ -325,8 +244,6 @@ func decode(data []byte) tmt.Task {
 			t.Base = value
 		case "branch":
 			t.Branch = value
-		case "session":
-			t.Session = value
 		}
 	}
 	return t
@@ -337,6 +254,5 @@ func encode(t tmt.Task) []byte {
 	fmt.Fprintf(&b, "topic=%s\n", t.Topic)
 	fmt.Fprintf(&b, "base=%s\n", t.Base)
 	fmt.Fprintf(&b, "branch=%s\n", t.Branch)
-	fmt.Fprintf(&b, "session=%s\n", t.Session)
 	return b.Bytes()
 }
