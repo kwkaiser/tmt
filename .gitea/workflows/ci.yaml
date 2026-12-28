@@ -49,3 +49,6 @@ jobs:
 
       - name: Go modules match vendorHash
         run: nix build --no-link .#tmt.goModules
+
+      - name: Build package
+        run: nix build --no-link .#packages.x86_64-linux.tmt
