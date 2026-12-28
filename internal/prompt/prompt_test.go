@@ -50,52 +50,6 @@ func TestConfirm(t *testing.T) {
 	}
 }
 
-func TestInput(t *testing.T) {
-	tests := []struct {
-		name        string
-		in          string
-		placeholder string
-		want        string
-		ok          bool
-		out         string
-	}{
-		{"trimmed", "  my-topic \n", "[A-Za-z0-9_-]+", "my-topic", true, "topic: [A-Za-z0-9_-]+ "},
-		{"no newline", "abc", "", "abc", true, "topic: "},
-		{"empty line", "\n", "", "", true, "topic: "},
-		{"eof", "", "[A-Za-z0-9_-]+", "", false, "topic: [A-Za-z0-9_-]+ "},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			var out bytes.Buffer
-			p := &Terminal{In: strings.NewReader(tc.in), Out: &out}
-			got, ok, err := p.Input(context.Background(), "topic: ", tc.placeholder)
-			if err != nil {
-				t.Fatalf("err = %v", err)
-			}
-			if got != tc.want || ok != tc.ok {
-				t.Fatalf("got (%q, %v), want (%q, %v)", got, ok, tc.want, tc.ok)
-			}
-			if out.String() != tc.out {
-				t.Fatalf("out = %q, want %q", out.String(), tc.out)
-			}
-		})
-	}
-}
-
-func TestSequentialReads(t *testing.T) {
-	p := &Terminal{In: strings.NewReader("y\nname\nn\n"), Out: io.Discard}
-	ctx := context.Background()
-	if ok, _ := p.Confirm(ctx, "a?"); !ok {
-		t.Fatal("first confirm false")
-	}
-	if s, ok, _ := p.Input(ctx, "b: ", ""); s != "name" || !ok {
-		t.Fatalf("input = %q %v", s, ok)
-	}
-	if ok, _ := p.Confirm(ctx, "c?"); ok {
-		t.Fatal("last confirm true")
-	}
-}
-
 func TestReadError(t *testing.T) {
 	r, w := io.Pipe()
 	boom := errors.New("boom")
@@ -113,10 +67,6 @@ func TestCancel(t *testing.T) {
 	}{
 		{"confirm", func(ctx context.Context, p *Terminal) error {
 			_, err := p.Confirm(ctx, "x?")
-			return err
-		}},
-		{"input", func(ctx context.Context, p *Terminal) error {
-			_, _, err := p.Input(ctx, "x: ", "")
 			return err
 		}},
 	}

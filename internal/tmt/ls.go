@@ -7,12 +7,63 @@ import (
 	"slices"
 	"strconv"
 	"sync"
-	"time"
 )
 
 type LsOptions struct {
-	PR   bool
 	JSON bool
+}
+
+type repoState struct {
+	Branch   string
+	Dirty    int
+	Own      int
+	Unpushed int
+	Orphaned bool
+}
+
+func (s repoState) safe() bool {
+	return !s.Orphaned && s.Dirty == 0 && s.Unpushed == 0
+}
+
+func (a *App) orphaned(t Task, name string) bool {
+	return !a.Git.IsRepo(filepath.Join(t.Base, name)) || !a.Git.IsRepo(filepath.Join(t.Dir, name))
+}
+
+func (a *App) repoStatus(ctx context.Context, t Task, name string) (repoState, error) {
+	if a.orphaned(t, name) {
+		return repoState{Orphaned: true}, nil
+	}
+	wt, err := a.Git.Open(filepath.Join(t.Dir, name))
+	if err != nil {
+		return repoState{}, err
+	}
+	src, err := a.Git.Open(filepath.Join(t.Base, name))
+	if err != nil {
+		return repoState{}, err
+	}
+	st, err := wt.Status(ctx, true)
+	if err != nil {
+		return repoState{}, err
+	}
+	start, err := src.DefaultRef(ctx)
+	if err != nil {
+		return repoState{}, err
+	}
+	own, err := wt.CountCommits(ctx, start, "HEAD")
+	if err != nil {
+		return repoState{}, err
+	}
+	unpushed := own
+	remote, err := wt.HasRemoteBranch(ctx, st.Branch)
+	if err != nil {
+		return repoState{}, err
+	}
+	if remote {
+		if unpushed, err = wt.CountCommits(ctx, "origin/"+st.Branch, "HEAD"); err != nil {
+			return repoState{}, err
+		}
+	}
+	return repoState{Branch: st.Branch, Dirty: st.Dirty, Own: own, Unpushed: unpushed}, nil
 }
 
 type lsRepo struct {
@@ -22,39 +73,23 @@ type lsRepo struct {
 }
 
 type lsTask struct {
-	Task      Task
-	SessionUp bool
-	Status    TaskStatus
-	HasStatus bool
-	Repos     []*lsRepo
+	Task  Task
+	Repos []*lsRepo
 }
 
 func (a *App) Ls(ctx context.Context, o LsOptions) error {
-	tasks, err := a.listTasks(ctx, o.PR)
+	tasks, err := a.listTasks(ctx)
 	if err != nil {
 		return err
 	}
 	if o.JSON {
-		return a.lsJSON(tasks, o.PR)
+		return a.lsJSON(tasks)
 	}
-	return a.lsTable(tasks, o.PR)
+	return a.lsTable(tasks)
 }
 
-func (a *App) listTasks(ctx context.Context, withPR bool) ([]*lsTask, error) {
+func (a *App) listTasks(ctx context.Context) ([]*lsTask, error) {
 	tasks, err := a.Tasks.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	prs := a.newPRCache()
-	if withPR {
-		refs, err := a.taskBranches(ctx)
-		if err != nil {
-			return nil, err
-		}
-		prs.prefetch(ctx, refs)
-	}
-
-	live, err := a.liveSessions(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -64,11 +99,7 @@ func (a *App) listTasks(ctx context.Context, withPR bool) ([]*lsTask, error) {
 		if err != nil {
 			return nil, err
 		}
-		st, ok, err := a.Tasks.Status(ctx, t)
-		if err != nil {
-			return nil, err
-		}
-		lt := &lsTask{Task: t, SessionUp: live[t.Session], Status: st, HasStatus: ok}
+		lt := &lsTask{Task: t}
 		for _, r := range wts {
 			lt.Repos = append(lt.Repos, &lsRepo{Name: r})
 		}
@@ -80,9 +111,6 @@ func (a *App) listTasks(ctx context.Context, withPR bool) ([]*lsTask, error) {
 		for _, r := range lt.Repos {
 			wg.Go(func() {
 				r.State, r.err = a.repoStatus(ctx, lt.Task, r.Name)
-				if r.err == nil && withPR && !r.State.Orphaned {
-					r.State.PR = prs.state(ctx, filepath.Join(lt.Task.Base, r.Name), r.State.Branch)
-				}
 			})
 		}
 	}
@@ -97,43 +125,24 @@ func (a *App) listTasks(ctx context.Context, withPR bool) ([]*lsTask, error) {
 	return out, nil
 }
 
-func sessionState(up bool) string {
-	if up {
-		return "up"
-	}
-	return "down"
-}
-
-func (a *App) lsTable(tasks []*lsTask, withPR bool) error {
-	header := []string{"TASK", "BASE", "SESSION", "REPO", "BRANCH", "DIRTY", "COMMITS", "UNPUSHED"}
-	if withPR {
-		header = append(header, "PR")
-	}
+func (a *App) lsTable(tasks []*lsTask) error {
+	header := []string{"TASK", "BASE", "REPO", "BRANCH", "DIRTY", "COMMITS", "UNPUSHED"}
 	table := [][]string{header}
 	for _, lt := range tasks {
-		lead := []string{lt.Task.Topic, filepath.Base(lt.Task.Base), sessionState(lt.SessionUp)}
+		lead := []string{lt.Task.Topic, filepath.Base(lt.Task.Base)}
 		if len(lt.Repos) == 0 {
-			cells := slices.Concat(lead, []string{"-", "-", "-", "-", "-"})
-			if withPR {
-				cells = append(cells, "-")
-			}
-			table = append(table, cells)
+			table = append(table, slices.Concat(lead, []string{"-", "-", "-", "-", "-"}))
 		}
 		for i, r := range lt.Repos {
-			cells := []string{"", "", ""}
+			cells := []string{"", ""}
 			if i == 0 {
 				cells = lead
 			}
-			pr := "-"
 			if r.State.Orphaned {
 				cells = append(cells, r.Name, "(orphaned)", "-", "-", "-")
 			} else {
 				s := r.State
 				cells = append(cells, r.Name, s.Branch, strconv.Itoa(s.Dirty), strconv.Itoa(s.Own), strconv.Itoa(s.Unpushed))
-				pr = string(s.PR)
-			}
-			if withPR {
-				cells = append(cells, pr)
 			}
 			table = append(table, cells)
 		}
@@ -142,52 +151,31 @@ func (a *App) lsTable(tasks []*lsTask, withPR bool) error {
 }
 
 type jsonTask struct {
-	Topic     string      `json:"topic"`
-	Base      string      `json:"base"`
-	Dir       string      `json:"dir"`
-	Branch    string      `json:"branch"`
-	Session   string      `json:"session"`
-	SessionUp bool        `json:"session_up"`
-	Status    *jsonStatus `json:"status"`
-	Repos     []jsonRepo  `json:"repos"`
-}
-
-type jsonStatus struct {
-	State   AgentState `json:"state"`
-	Message string     `json:"message,omitempty"`
-	Updated *time.Time `json:"updated,omitempty"`
+	Topic  string     `json:"topic"`
+	Base   string     `json:"base"`
+	Dir    string     `json:"dir"`
+	Branch string     `json:"branch"`
+	Repos  []jsonRepo `json:"repos"`
 }
 
 type jsonRepo struct {
-	Name     string  `json:"name"`
-	Branch   string  `json:"branch,omitempty"`
-	Dirty    int     `json:"dirty"`
-	Commits  int     `json:"commits"`
-	Unpushed int     `json:"unpushed"`
-	Orphaned bool    `json:"orphaned"`
-	PR       PRState `json:"pr,omitempty"`
+	Name     string `json:"name"`
+	Branch   string `json:"branch,omitempty"`
+	Dirty    int    `json:"dirty"`
+	Commits  int    `json:"commits"`
+	Unpushed int    `json:"unpushed"`
+	Orphaned bool   `json:"orphaned"`
 }
 
-func (a *App) lsJSON(tasks []*lsTask, withPR bool) error {
+func (a *App) lsJSON(tasks []*lsTask) error {
 	out := make([]jsonTask, len(tasks))
 	for i, lt := range tasks {
 		jt := jsonTask{
-			Topic:     lt.Task.Topic,
-			Base:      lt.Task.Base,
-			Dir:       lt.Task.Dir,
-			Branch:    lt.Task.Branch,
-			Session:   lt.Task.Session,
-			SessionUp: lt.SessionUp,
-			Repos:     make([]jsonRepo, len(lt.Repos)),
-		}
-		if lt.HasStatus {
-			st := lt.Status
-			js := &jsonStatus{State: st.State, Message: st.Message}
-			if !st.Updated.IsZero() {
-				ts := st.Updated
-				js.Updated = &ts
-			}
-			jt.Status = js
+			Topic:  lt.Task.Topic,
+			Base:   lt.Task.Base,
+			Dir:    lt.Task.Dir,
+			Branch: lt.Task.Branch,
+			Repos:  make([]jsonRepo, len(lt.Repos)),
 		}
 		for j, r := range lt.Repos {
 			jr := jsonRepo{Name: r.Name, Orphaned: r.State.Orphaned}
@@ -196,9 +184,6 @@ func (a *App) lsJSON(tasks []*lsTask, withPR bool) error {
 				jr.Dirty = r.State.Dirty
 				jr.Commits = r.State.Own
 				jr.Unpushed = r.State.Unpushed
-				if withPR {
-					jr.PR = r.State.PR
-				}
 			}
 			jt.Repos[j] = jr
 		}

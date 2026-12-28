@@ -51,10 +51,7 @@ func localRepoEnv(t *testing.T) (*env, tmt.Task, string) {
 	e.app.Git = gitcli.New()
 
 	ctx := context.Background()
-	if err := e.app.New(ctx, tmt.NewOptions{Base: e.base, Topic: "local", Repos: []string{"api"}, Detach: true}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.app.Fill(ctx, "work-local", []string{"api"}); err != nil {
+	if err := e.app.New(ctx, tmt.NewOptions{Base: e.base, Topic: "local", Repos: []string{"api"}}); err != nil {
 		t.Fatal(err)
 	}
 	task := e.task(t, "work-local")
@@ -91,7 +88,7 @@ func TestLocalOnlyRepoCountsCommits(t *testing.T) {
 func TestLocalOnlyRepoDoneRefusesUnpushed(t *testing.T) {
 	e, task, wt := localRepoEnv(t)
 	ctx := context.Background()
-	if err := e.app.Done(ctx, tmt.DoneOptions{Topic: task.Topic, Yes: true}); !errors.Is(err, tmt.ErrUnsafe) {
+	if err := e.app.Rm(ctx, tmt.RmOptions{Topic: task.Topic, Yes: true}); !errors.Is(err, tmt.ErrUnsafe) {
 		t.Fatalf("Done = %v; want ErrUnsafe", err)
 	}
 	if _, err := os.Stat(wt); err != nil {

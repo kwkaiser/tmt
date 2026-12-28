@@ -2,10 +2,7 @@
 , buildGoModule
 , installShellFiles
 , writeText
-, tmux
 , git
-, gh
-, tea
 , zoxide
 , src
 , version ? "dev"
@@ -18,7 +15,7 @@ let
     package cli
 
     func init() {
-    	bundledPath = ${builtins.toJSON (lib.makeBinPath [ tmux git gh tea zoxide ])}
+    	bundledPath = ${builtins.toJSON (lib.makeBinPath [ git zoxide ])}
     	bundledEnv = map[string]string{
     ${lib.concatStrings (lib.mapAttrsToList (name: value: "\t\t${builtins.toJSON name}: ${builtins.toJSON value},\n") wrapperEnv)}	}
     }

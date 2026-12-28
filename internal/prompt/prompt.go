@@ -56,21 +56,6 @@ func (t *Terminal) Confirm(ctx context.Context, msg string) (bool, error) {
 	return false, nil
 }
 
-func (t *Terminal) Input(ctx context.Context, prompt, placeholder string) (string, bool, error) {
-	text := prompt
-	if placeholder != "" {
-		text += placeholder + " "
-	}
-	if _, err := io.WriteString(t.Out, text); err != nil {
-		return "", false, err
-	}
-	l, err := t.readLine(ctx)
-	if err != nil || l.eof {
-		return "", false, err
-	}
-	return strings.TrimSpace(l.text), true, nil
-}
-
 func (t *Terminal) readLine(ctx context.Context) (line, error) {
 	t.mu.Lock()
 	if t.br == nil {

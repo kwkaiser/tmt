@@ -2,16 +2,13 @@ package tmt
 
 import "context"
 
-type Agent interface {
-	Command(dir, promptFile string) string
+type ContextWriter interface {
 	WriteContext(ctx context.Context, t Task, worktrees []string) error
-	ReadContext(ctx context.Context, t Task) (string, error)
 }
 
 type EnvTrust interface {
 	Allow(ctx context.Context, dir string) error
 	Warm(dir string)
-	Wrap(dir, command string) string
 }
 
 type DevShell interface {
