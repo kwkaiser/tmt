@@ -23,18 +23,18 @@ func newApp() (app, func() error, error) {
 	}
 	p := prompt.New()
 	a := &tmt.App{
-		Config:  cfg,
-		Tasks:   taskstore.New(cfg.Root),
-		Git:     gitcli.New(),
-		Prompt:  p,
-		Cloner:  clone.New(),
-		Trash:   trash.New(filepath.Join(cfg.Root, ".trash")),
-		Dirs:    zoxide.New(),
-		Context: &taskfiles.Agent{Warn: os.Stderr},
-		Env:     direnv.New(),
-		Shell:   devshell.New(),
-		Out:     os.Stdout,
-		Err:     os.Stderr,
+		Config: cfg,
+		Tasks:  taskstore.New(cfg.Root),
+		Git:    gitcli.New(),
+		Prompt: p,
+		Cloner: clone.New(),
+		Trash:  trash.New(filepath.Join(cfg.Root, ".trash")),
+		Dirs:   zoxide.New(),
+		Files:  taskfiles.Writer{},
+		Env:    direnv.New(),
+		Shell:  devshell.New(),
+		Out:    os.Stdout,
+		Err:    os.Stderr,
 	}
 	return a, p.Close, nil
 }

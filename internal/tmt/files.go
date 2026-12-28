@@ -2,8 +2,8 @@ package tmt
 
 import "context"
 
-type ContextWriter interface {
-	WriteContext(ctx context.Context, t Task, worktrees []string) error
+type TaskFiles interface {
+	Write(ctx context.Context, t Task) error
 }
 
 type EnvTrust interface {

@@ -47,8 +47,8 @@ func TestNewAddFreshLsDone(t *testing.T) {
 	if fi, err := os.Lstat(filepath.Join(task.Dir, "web")); err != nil || fi.Mode()&os.ModeSymlink == 0 {
 		t.Fatalf("web link = %v, %v", fi, err)
 	}
-	if len(e.agent.written) == 0 {
-		t.Fatal("context not written")
+	if len(e.files.written) == 0 {
+		t.Fatal("task files not written")
 	}
 
 	e.out.Reset()

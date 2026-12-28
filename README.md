@@ -1,6 +1,6 @@
 # tmt
 
-Multi-repo worktree tool: creates and removes task worktrees across a directory of repos and combines their dev flakes/shells.
+Multi-repo worktree tool: creates and removes task worktrees across a directory of repos, manages their secrets and combines their dev flakes/shells. It runs below the agent: it does not start, configure, or hand work to agent harnesses.
 
 ## Usage
 
@@ -24,6 +24,10 @@ tmt rm work-auth                      # remove task and worktrees (-f to force, 
 Repos whose `flake.nix` defines a `devShell` are combined into `<task>/.tmt-flake`, with every repo following the primary repo's `nixpkgs` and any matching non-nixpkgs inputs. For clean worktrees the generated flake points at the base repo's object database with the worktree's HEAD revision (`git+file://<base>/<repo>?rev=<sha>`) so the generated flake is identical across tasks; dirty worktrees fall back to their worktree path. The guarding lock for a stable flake is cached under `$XDG_CACHE_HOME/tmt/locks` (or the platform cache directory) keyed by the generated flake, and `tmt __devshell` refreshes the generated flake from `.envrc` when a watched repo file changes. `.tmt-flake` is committed as a small git repository with a deterministic root commit so identical generated flakes share the same Nix eval cache fingerprint across tasks.
 
 The task `.envrc` loads it via `use flake`, refreshing `.tmt-flake/flake.lock` only when a repo's `flake.nix`/`flake.lock` is newer than it, repeats each repo's `dotenv`/`dotenv_if_exists` lines, and is `direnv allow`ed. Allowed repo `.envrc`s are not pre-warmed separately; the task root `.envrc` is warmed with a detached `direnv exec <dir> true` so the combined dev shell is cached before a shell opens. Conflicting tools resolve to a single version; open a repo directly for its exact toolchain.
+
+## Task files
+
+Names in `TMT_CLONE` are copied from each repo into its new worktrees. Each repo's `.env` and `.env.mcp` are combined into `<task>/.env` and `<task>/.env.mcp` with mode `0600`. Harness configuration and agent context are left to the harness.
 
 ## Standard flake template
 

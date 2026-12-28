@@ -24,19 +24,19 @@ type Config struct {
 }
 
 type App struct {
-	Config  Config
-	Tasks   TaskStore
-	Git     RepoOpener
-	Prompt  Prompter
-	Cloner  Cloner
-	Trash   Trash
-	Dirs    DirIndex
-	Context ContextWriter
-	Env     EnvTrust
-	Shell   DevShell
-	Out     io.Writer
-	Err     io.Writer
-	Getenv  func(string) string
+	Config Config
+	Tasks  TaskStore
+	Git    RepoOpener
+	Prompt Prompter
+	Cloner Cloner
+	Trash  Trash
+	Dirs   DirIndex
+	Files  TaskFiles
+	Env    EnvTrust
+	Shell  DevShell
+	Out    io.Writer
+	Err    io.Writer
+	Getenv func(string) string
 }
 
 func (a *App) logf(format string, args ...any) {
@@ -142,12 +142,8 @@ func (a *App) checkRepos(base string, repos []string) error {
 	return nil
 }
 
-func (a *App) writeContext(ctx context.Context, t Task) error {
-	wts, err := a.worktrees(ctx, t)
-	if err != nil {
-		return err
-	}
-	if err := a.Context.WriteContext(ctx, t, wts); err != nil {
+func (a *App) writeTaskFiles(ctx context.Context, t Task) error {
+	if err := a.Files.Write(ctx, t); err != nil {
 		return err
 	}
 	t.Self = a.Config.Self

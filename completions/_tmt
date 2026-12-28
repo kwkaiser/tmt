@@ -20,7 +20,7 @@ _tmt() {
     'new:create a task with worktrees for the given repos'
     'init:write the standard flake.nix template into a directory'
     'add:turn repos in a task into worktrees'
-    'ls:list tasks and worktree status'
+    'ls:list tasks, worktrees and git state'
     'fresh:fetch and fast-forward the default branch of every repo in a base'
     'rm:remove a task and its worktrees'
   )
@@ -62,7 +62,7 @@ _tmt() {
     rm)
       _arguments -s \
         '-f[remove even with uncommitted or unpushed work]' \
-        '-y[skip confirmation]' \
+        '-y[never prompt; refuse instead of offering to force]' \
         '1:task:_tmt_tasks'
       ;;
   esac

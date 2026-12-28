@@ -12,11 +12,11 @@ import (
 	"git.kwkaiser.io/kwkaiser/tmt/internal/tmt"
 )
 
-type fakeContext struct {
+type fakeFiles struct {
 	written []tmt.Task
 }
 
-func (f *fakeContext) WriteContext(_ context.Context, t tmt.Task, _ []string) error {
+func (f *fakeFiles) Write(_ context.Context, t tmt.Task) error {
 	f.written = append(f.written, t)
 	return nil
 }
@@ -41,13 +41,12 @@ func (p *yesPrompt) Confirm(_ context.Context, msg string) (bool, error) {
 
 type fakeRepo struct {
 	tmt.Repo
-	path       string
-	branch     string
-	dirty      int
-	own        int
-	worktrees  []tmt.Worktree
-	containing []string
-	deleted    *[]string
+	path      string
+	branch    string
+	dirty     int
+	own       int
+	worktrees []tmt.Worktree
+	deleted   *[]string
 }
 
 func (r *fakeRepo) Path() string { return r.path }
@@ -87,7 +86,7 @@ type env struct {
 	root   string
 	base   string
 	store  *taskstore.Store
-	agent  *fakeContext
+	files  *fakeFiles
 	git    *fakeGit
 	prompt *yesPrompt
 	out    *bytes.Buffer
@@ -102,7 +101,7 @@ func newEnv(t *testing.T) *env {
 	e := &env{
 		root:   filepath.Join(dir, "tasks"),
 		base:   filepath.Join(dir, "work"),
-		agent:  &fakeContext{},
+		files:  &fakeFiles{},
 		git:    &fakeGit{repos: map[string]*fakeRepo{}},
 		prompt: &yesPrompt{},
 		out:    &bytes.Buffer{},
@@ -112,16 +111,16 @@ func newEnv(t *testing.T) *env {
 	}
 	e.store = taskstore.New(e.root)
 	e.app = &tmt.App{
-		Config:  tmt.Config{Root: e.root, BranchPrefix: "u/me/", Self: "/bin/tmt"},
-		Tasks:   e.store,
-		Git:     e.git,
-		Prompt:  e.prompt,
-		Trash:   noTrash{},
-		Context: e.agent,
-		Env:     noEnv{},
-		Shell:   noEnv{},
-		Out:     e.out,
-		Err:     &bytes.Buffer{},
+		Config: tmt.Config{Root: e.root, BranchPrefix: "u/me/", Self: "/bin/tmt"},
+		Tasks:  e.store,
+		Git:    e.git,
+		Prompt: e.prompt,
+		Trash:  noTrash{},
+		Files:  e.files,
+		Env:    noEnv{},
+		Shell:  noEnv{},
+		Out:    e.out,
+		Err:    &bytes.Buffer{},
 	}
 	return e
 }
@@ -133,16 +132,4 @@ func (e *env) task(t *testing.T, topic string) tmt.Task {
 		t.Fatal(err)
 	}
 	return task
-}
-
-func (e *env) addWorktree(t *testing.T, task tmt.Task, name string, r *fakeRepo) {
-	t.Helper()
-	wt := filepath.Join(task.Dir, name)
-	if err := os.MkdirAll(wt, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	src := filepath.Join(task.Base, name)
-	r.path = src
-	e.git.repos[src] = r
-	e.git.repos[wt] = r
 }

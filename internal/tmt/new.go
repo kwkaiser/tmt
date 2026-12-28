@@ -82,7 +82,7 @@ func (a *App) create(ctx context.Context, o NewOptions) (t Task, err error) {
 			return Task{}, err
 		}
 	}
-	if err := a.writeContext(ctx, t); err != nil {
+	if err := a.writeTaskFiles(ctx, t); err != nil {
 		return Task{}, err
 	}
 	return t, nil
@@ -131,5 +131,5 @@ func (a *App) Add(ctx context.Context, topic string, repos []string) error {
 			return err
 		}
 	}
-	return a.writeContext(ctx, t)
+	return a.writeTaskFiles(ctx, t)
 }

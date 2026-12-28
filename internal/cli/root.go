@@ -129,7 +129,7 @@ func newRootCmd(build factory) *cobra.Command {
 	root.AddCommand(addCmd)
 
 	var ls tmt.LsOptions
-	lsCmd := sub("ls [--json]", "list tasks and worktree status", 0, 0,
+	lsCmd := sub("ls [--json]", "list tasks, worktrees and git state", 0, 0,
 		func(ctx context.Context, a app, _ []string) error { return a.Ls(ctx, ls) })
 	lsCmd.Flags().BoolVar(&ls.JSON, "json", false, "print tasks as JSON")
 	root.AddCommand(lsCmd)

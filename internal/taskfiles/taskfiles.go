@@ -2,8 +2,8 @@ package taskfiles
 
 import (
 	"bytes"
+	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -17,17 +17,12 @@ const (
 	DotEnvFile = ".env"
 )
 
-func RenderContext(t tmt.Task, worktrees []string) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "# Task: %s\n\n", t.Topic)
-	fmt.Fprintf(&b, "This directory mirrors %s.\n", t.Base)
-	fmt.Fprintf(&b, "These repos are git worktrees on branch `%s` and are the only ones you may modify:\n\n", t.Branch)
-	for _, r := range worktrees {
-		fmt.Fprintf(&b, "- %s\n", r)
-	}
-	b.WriteString("\nEvery other directory is a symlink to the shared main checkout and is read-only.\n")
-	fmt.Fprintf(&b, "To modify one, first run `tmt add -t %s <repo>`, which converts it into a worktree for this task.\n", t.Topic)
-	return b.String()
+type Writer struct{}
+
+var _ tmt.TaskFiles = Writer{}
+
+func (Writer) Write(_ context.Context, t tmt.Task) error {
+	return WriteEnvFiles(t.Dir)
 }
 
 func RepoFiles(dir, name string) ([]string, error) {

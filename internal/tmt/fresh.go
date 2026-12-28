@@ -90,7 +90,7 @@ func (a *App) fresh(ctx context.Context, base string) error {
 		for _, r := range linked {
 			a.logf("linked %s into %s", r, t.Topic)
 		}
-		if err := a.writeContext(ctx, t); err != nil {
+		if err := a.writeTaskFiles(ctx, t); err != nil {
 			return err
 		}
 	}
