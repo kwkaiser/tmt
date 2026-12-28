@@ -25,7 +25,7 @@ let
     (builtins.readFile (src + "/go.mod") + builtins.readFile (src + "/go.sum")));
 in
 buildGoModule {
-  pname = "tmt";
+  pname = if mainProgram == "tmt" then "tmt" else mainProgram;
   inherit version src;
 
   vendorHash = "sha256-LNU1+1KvZo8lc9jIXQzuHM491tPFF3XjymUJvRDvLDo=";
