@@ -5,7 +5,7 @@ let
   cfg = config.programs.tmt;
   yaml = pkgs.formats.yaml { };
 
-  settings = lib.filterAttrs (_: v: v != null && v != { } && v != [ ]) { inherit (cfg.settings) agent; };
+  settings = lib.filterAttrs (_: v: v != null && v != { } && v != [ ]) { inherit (cfg.settings) agent mux; };
 
   stylixEnv =
     let
@@ -107,6 +107,13 @@ in
       default = null;
       example = "agent";
       description = "Command run in a new task's root window; unset uses tmt's built-in default.";
+    };
+
+    settings.mux = lib.mkOption {
+      type = lib.types.nullOr lib.types.bool;
+      default = null;
+      example = false;
+      description = "Enable multiplexer integration and task status tracking; false runs tmt without tmux or herdr.";
     };
   };
 

@@ -150,6 +150,9 @@ func (a *App) agentContext(ctx context.Context, t Task) (string, error) {
 }
 
 func (a *App) openAgentWindow(ctx context.Context, h agentHookInput) error {
+	if !a.muxEnabled() {
+		return nil
+	}
 	path := agentTranscript(h)
 	if path == "" {
 		return nil
@@ -182,10 +185,12 @@ func (a *App) AgentStop(ctx context.Context, in io.Reader) error {
 	if err != nil {
 		return err
 	}
-	if session, err := a.Mux.PaneSession(ctx); err == nil && session != "" {
-		if id, found, err := a.Mux.FindWindow(ctx, session, agentWindow(h)); err == nil && found {
-			if err := a.Mux.KillWindow(ctx, id); err != nil {
-				a.warnf("%v", err)
+	if a.muxEnabled() {
+		if session, err := a.Mux.PaneSession(ctx); err == nil && session != "" {
+			if id, found, err := a.Mux.FindWindow(ctx, session, agentWindow(h)); err == nil && found {
+				if err := a.Mux.KillWindow(ctx, id); err != nil {
+					a.warnf("%v", err)
+				}
 			}
 		}
 	}

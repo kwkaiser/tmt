@@ -28,7 +28,7 @@ func (a *App) New(ctx context.Context, o NewOptions) error {
 	if err != nil {
 		return err
 	}
-	if o.Detach {
+	if o.Detach || !a.muxEnabled() {
 		a.logf("created %s in %s", t.Topic, t.Dir)
 		return nil
 	}
@@ -85,7 +85,12 @@ func (a *App) create(ctx context.Context, o NewOptions) (t Task, err error) {
 	if _, err := a.Tasks.LinkMissing(ctx, t); err != nil {
 		return Task{}, err
 	}
-	if o.Headless {
+	if o.Headless || !a.muxEnabled() {
+		if !o.Headless {
+			if err := a.fresh(ctx, t.Base); err != nil {
+				a.warnf("fresh failed for %s, continuing", t.Base)
+			}
+		}
 		for _, r := range repos {
 			if err := a.addRepo(ctx, t, r, &branches, o.Start); err != nil {
 				return Task{}, err
@@ -205,6 +210,9 @@ type OpenOptions struct {
 }
 
 func (a *App) Open(ctx context.Context, o OpenOptions) error {
+	if !a.muxEnabled() {
+		return ErrMuxDisabled
+	}
 	t, err := a.resolveTask(ctx, o.Topic)
 	if err != nil {
 		return err

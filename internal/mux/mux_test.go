@@ -21,6 +21,7 @@ func TestKind(t *testing.T) {
 		{map[string]string{"HERDR_ENV": "0"}, Tmux},
 		{map[string]string{"TMT_MUX": "tmux", "HERDR_ENV": "1"}, Tmux},
 		{map[string]string{"TMT_MUX": "herdr"}, Herdr},
+		{map[string]string{"TMT_MUX": "none"}, None},
 		{map[string]string{"TMT_MUX": "screen"}, "screen"},
 	}
 	for _, c := range cases {

@@ -30,6 +30,9 @@ func (a *App) Pick(ctx context.Context) error {
 }
 
 func (a *App) browse(ctx context.Context, repos bool) error {
+	if !a.muxEnabled() {
+		return ErrMuxDisabled
+	}
 	cur, err := a.currentTask(ctx)
 	inTask := err == nil
 	if err != nil && !errors.Is(err, ErrTaskNotFound) {

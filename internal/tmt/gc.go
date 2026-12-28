@@ -159,9 +159,12 @@ func (a *App) GC(ctx context.Context, yes bool) error {
 	if err := a.Trash.Empty(); err != nil {
 		return err
 	}
-	current, err := a.Mux.CurrentSession(ctx)
-	if err != nil {
-		return err
+	current := ""
+	if a.muxEnabled() {
+		current, err = a.Mux.CurrentSession(ctx)
+		if err != nil {
+			return err
+		}
 	}
 	sort.SliceStable(candidates, func(i, j int) bool {
 		return candidates[i].Session != current && candidates[j].Session == current
@@ -276,13 +279,15 @@ func (a *App) retireWorktree(ctx context.Context, r retiree) error {
 	if err := a.Tasks.Link(ctx, r.task, r.repo); err != nil {
 		return err
 	}
-	id, found, err := a.Mux.FindWindow(ctx, r.task.Session, r.repo)
-	if err != nil {
-		return err
-	}
-	if found {
-		if err := a.Mux.KillWindow(ctx, id); err != nil {
+	if a.muxEnabled() {
+		id, found, err := a.Mux.FindWindow(ctx, r.task.Session, r.repo)
+		if err != nil {
 			return err
+		}
+		if found {
+			if err := a.Mux.KillWindow(ctx, id); err != nil {
+				return err
+			}
 		}
 	}
 	if err := a.writeContext(ctx, r.task); err != nil {

@@ -144,14 +144,15 @@ func (p *eofPrompt) Input(context.Context, string, string) (string, bool, error)
 
 type fakeRepo struct {
 	tmt.Repo
-	path      string
-	branch    string
-	dirty     int
-	own       int
-	merged    []tmt.MergedPR
-	heads     map[string]string
-	deleted   *[]string
-	worktrees []tmt.Worktree
+	path       string
+	branch     string
+	dirty      int
+	own        int
+	merged     []tmt.MergedPR
+	heads      map[string]string
+	deleted    *[]string
+	worktrees  []tmt.Worktree
+	containing []string
 }
 
 func (r *fakeRepo) Path() string { return r.path }

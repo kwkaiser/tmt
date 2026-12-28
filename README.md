@@ -32,6 +32,10 @@ tmt window -s w1 -C ~/src/api api -- nvim +12 main.go
                                       # run in an idle shell pane of that window, else split it
 ```
 
+### Without a multiplexer
+
+Set `TMT_MUX=none` or `mux: false` in `config.yaml` to run tmt without tmux/herdr integration and without task status tracking. `tmt new` and `tmt create` still create the task and its worktrees (and write the task context and dev shell) but do not open a session or start the agent, `tmt done`/`gc` skip session cleanup, and `ls` reports every session as down. `open`, `window`, `pick`, `switch` and `close` return an error because they need a multiplexer. `TMT_MUX=none` takes precedence over `mux` in `config.yaml`; an explicit `TMT_MUX=tmux` or `TMT_MUX=herdr` enables the integration.
+
 ### Driving tmt from another agent
 
 Every lifecycle command can run without a TTY:
@@ -110,6 +114,7 @@ The flake exports `homeModules.default` (also `homeManagerModules.default`), whi
 | `TMT_BRANCH_PREFIX` | `u/kwkaiser/`                         |
 | `TMT_CLONE`         | `node_modules .env .env.local .env.mcp` (copied into new worktrees) |
 | `TMT_AGENT_ARGS`    | appended to the agent command        |
+| `TMT_MUX`           | multiplexer backend (`tmux`, `herdr`, or `none` to disable) |
 | `TMT_CONFIG`        | `$XDG_CONFIG_HOME/tmt/config.yaml`    |
 
 Commands tmt starts in a session (the `__fill` step, the agent, and `tmt window` commands) re-export whichever of `TMT_ROOT`, `TMT_CONFIG`, `TMT_BRANCH_PREFIX`, `TMT_CLONE` and `TMT_MUX` are set, with `TMT_ROOT` and `TMT_CONFIG` made absolute, so they behave the same as the tmt that started them even when the multiplexer server has a different environment. `TMT_AGENT_ARGS` reaches only the `__fill` step, which bakes it into the agent's command, so tasks started from inside the agent don't inherit it.
@@ -120,4 +125,7 @@ The task root window runs the command from `agent` in `config.yaml` (default `ag
 
 ```yaml
 agent: agent
+mux: true
 ```
+
+Set `mux: false` to disable multiplexer integration and task status tracking.

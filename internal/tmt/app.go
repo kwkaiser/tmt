@@ -39,6 +39,7 @@ type Config struct {
 	CloneNames   []string
 	Self         string
 	Theme        Theme
+	NoMux        bool
 }
 
 type App struct {
@@ -68,6 +69,10 @@ func (a *App) getenv(key string) string {
 	return os.Getenv(key)
 }
 
+func (a *App) muxEnabled() bool {
+	return !a.Config.NoMux && a.Mux != nil
+}
+
 func (a *App) logf(format string, args ...any) {
 	fmt.Fprintf(a.Out, "tmt: "+format+"\n", args...)
 }
@@ -89,13 +94,15 @@ func paint(code, s string) string {
 }
 
 func (a *App) currentTask(ctx context.Context) (Task, error) {
-	if s, err := a.Mux.CurrentSession(ctx); err == nil && s != "" {
-		t, err := a.Tasks.BySession(ctx, s)
-		if err == nil {
-			return t, nil
-		}
-		if !errors.Is(err, ErrTaskNotFound) {
-			return Task{}, err
+	if a.muxEnabled() {
+		if s, err := a.Mux.CurrentSession(ctx); err == nil && s != "" {
+			t, err := a.Tasks.BySession(ctx, s)
+			if err == nil {
+				return t, nil
+			}
+			if !errors.Is(err, ErrTaskNotFound) {
+				return Task{}, err
+			}
 		}
 	}
 	wd, err := os.Getwd()
@@ -254,6 +261,9 @@ func exportPrefix(assignments []string) string {
 }
 
 func (a *App) liveSessions(ctx context.Context) (map[string]bool, error) {
+	if !a.muxEnabled() {
+		return map[string]bool{}, nil
+	}
 	names, err := a.Mux.Sessions(ctx)
 	if err != nil {
 		return nil, err
@@ -266,12 +276,18 @@ func (a *App) liveSessions(ctx context.Context) (map[string]bool, error) {
 }
 
 func (a *App) setStatus(ctx context.Context, s MuxStatus, msg string) {
+	if !a.muxEnabled() {
+		return
+	}
 	if err := a.Mux.SetStatus(ctx, s, msg); err != nil {
 		a.warnf("%v", err)
 	}
 }
 
 func (a *App) ensureSession(ctx context.Context, t Task, command string) error {
+	if !a.muxEnabled() {
+		return ErrMuxDisabled
+	}
 	wts, err := a.worktrees(ctx, t)
 	if err != nil {
 		return err
@@ -297,6 +313,9 @@ func (a *App) ensureSession(ctx context.Context, t Task, command string) error {
 }
 
 func (a *App) open(ctx context.Context, t Task) error {
+	if !a.muxEnabled() {
+		return ErrMuxDisabled
+	}
 	if err := a.ensureSession(ctx, t, a.agentCommand(t, false)); err != nil {
 		return err
 	}

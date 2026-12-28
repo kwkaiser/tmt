@@ -6,6 +6,9 @@ import (
 )
 
 func (a *App) recordStatus(ctx context.Context, t Task, s AgentState, msg string) {
+	if !a.muxEnabled() {
+		return
+	}
 	next := TaskStatus{State: s, Message: msg, Updated: a.now()}
 	if err := a.Tasks.SetStatus(ctx, t, next); err != nil {
 		a.warnf("%v", err)

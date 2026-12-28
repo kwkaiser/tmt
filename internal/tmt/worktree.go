@@ -94,18 +94,20 @@ func (a *App) addRepo(ctx context.Context, t Task, name string, created *[]creat
 		return err
 	}
 
-	has, err := a.Mux.HasSession(ctx, t.Session)
-	if err != nil {
-		return err
-	}
-	if has {
-		_, found, err := a.Mux.FindWindow(ctx, t.Session, name)
+	if a.muxEnabled() {
+		has, err := a.Mux.HasSession(ctx, t.Session)
 		if err != nil {
 			return err
 		}
-		if !found {
-			if _, err := a.Mux.NewWindow(ctx, t.Session, Window{Name: name, Dir: target}); err != nil {
+		if has {
+			_, found, err := a.Mux.FindWindow(ctx, t.Session, name)
+			if err != nil {
 				return err
+			}
+			if !found {
+				if _, err := a.Mux.NewWindow(ctx, t.Session, Window{Name: name, Dir: target}); err != nil {
+					return err
+				}
 			}
 		}
 	}

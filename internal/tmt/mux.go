@@ -5,7 +5,10 @@ import (
 	"errors"
 )
 
-var ErrForeignSession = errors.New("session exists but does not belong to this task")
+var (
+	ErrForeignSession = errors.New("session exists but does not belong to this task")
+	ErrMuxDisabled    = errors.New("multiplexer integration is disabled")
+)
 
 type WindowID string
 

@@ -12,6 +12,7 @@ import (
 const (
 	Tmux  = "tmux"
 	Herdr = "herdr"
+	None  = "none"
 )
 
 func FromEnv() (tmt.Mux, error) {

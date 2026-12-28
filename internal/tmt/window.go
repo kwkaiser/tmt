@@ -17,6 +17,9 @@ type WindowOptions struct {
 }
 
 func (a *App) Window(ctx context.Context, o WindowOptions) error {
+	if !a.muxEnabled() {
+		return ErrMuxDisabled
+	}
 	if o.Dir == "" {
 		dir, err := os.Getwd()
 		if err != nil {

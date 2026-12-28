@@ -158,11 +158,43 @@ func TestConfigFileErrors(t *testing.T) {
 
 func TestConfigEmptyFile(t *testing.T) {
 	read := files(map[string]string{"/home/k/.config/tmt/config.yaml": ""})
-	_, backends, err := loadConfig(env(map[string]string{"HOME": "/home/k"}), executable, read)
+	cfg, backends, err := loadConfig(env(map[string]string{"HOME": "/home/k"}), executable, read)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if backends.AgentCommand != "agent" {
 		t.Fatalf("agent command = %q", backends.AgentCommand)
+	}
+	if cfg.NoMux {
+		t.Fatal("NoMux = true; want mux enabled by default")
+	}
+}
+
+func TestConfigMux(t *testing.T) {
+	cases := []struct {
+		name string
+		env  map[string]string
+		file string
+		want bool
+	}{
+		{"default", map[string]string{"HOME": "/home/k"}, "", false},
+		{"file false", map[string]string{"HOME": "/home/k"}, "mux: false\n", true},
+		{"file true", map[string]string{"HOME": "/home/k"}, "mux: true\n", false},
+		{"env none", map[string]string{"HOME": "/home/k", "TMT_MUX": "none"}, "", true},
+		{"env none overrides file true", map[string]string{"HOME": "/home/k", "TMT_MUX": "none"}, "mux: true\n", true},
+		{"env backend overrides file false", map[string]string{"HOME": "/home/k", "TMT_MUX": "tmux"}, "mux: false\n", false},
+		{"env herdr", map[string]string{"HOME": "/home/k", "TMT_MUX": "herdr"}, "mux: false\n", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			read := files(map[string]string{"/home/k/.config/tmt/config.yaml": c.file})
+			cfg, _, err := loadConfig(env(c.env), executable, read)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.NoMux != c.want {
+				t.Fatalf("NoMux = %v; want %v", cfg.NoMux, c.want)
+			}
+		})
 	}
 }

@@ -24,9 +24,12 @@ func newApp() (app, func() error, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	m, err := mux.New(os.Getenv)
-	if err != nil {
-		return nil, nil, err
+	var m tmt.Mux
+	if !cfg.NoMux {
+		var err error
+		if m, err = mux.New(os.Getenv); err != nil {
+			return nil, nil, err
+		}
 	}
 	p := prompt.New()
 	a := &tmt.App{

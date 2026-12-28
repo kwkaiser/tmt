@@ -102,6 +102,9 @@ func (a *App) removeTask(ctx context.Context, t Task, o removeOptions) error {
 	if err := a.Tasks.Remove(ctx, t); err != nil {
 		return err
 	}
+	if !a.muxEnabled() {
+		return nil
+	}
 	return a.Mux.KillSession(ctx, t.Session)
 }
 
@@ -120,6 +123,9 @@ func (a *App) Done(ctx context.Context, o DoneOptions) error {
 }
 
 func (a *App) Close(ctx context.Context, yes bool) error {
+	if !a.muxEnabled() {
+		return ErrMuxDisabled
+	}
 	session, err := a.Mux.CurrentSession(ctx)
 	if err != nil {
 		return err

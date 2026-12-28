@@ -11,6 +11,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"git.kwkaiser.io/kwkaiser/tmt/internal/mux"
 	"git.kwkaiser.io/kwkaiser/tmt/internal/tmt"
 )
 
@@ -24,6 +25,7 @@ type backendConfig struct {
 
 type fileConfig struct {
 	Agent string `yaml:"agent"`
+	Mux   *bool  `yaml:"mux"`
 }
 
 func envOr(getenv func(string) string, name, fallback string) string {
@@ -72,8 +74,24 @@ func loadAgent(getenv func(string) string, fc fileConfig) string {
 	return command
 }
 
+func muxEnabled(getenv func(string) string, fc fileConfig) bool {
+	switch m := getenv("TMT_MUX"); m {
+	case mux.None:
+		return false
+	case "":
+		return fc.Mux == nil || *fc.Mux
+	default:
+		return true
+	}
+}
+
 func loadConfig(getenv func(string) string, executable func() (string, error), readFile func(string) ([]byte, error)) (tmt.Config, backendConfig, error) {
 	self, err := executable()
+	if err != nil {
+		return tmt.Config{}, backendConfig{}, err
+	}
+	path := configPath(getenv)
+	fc, err := readFileConfig(path, readFile)
 	if err != nil {
 		return tmt.Config{}, backendConfig{}, err
 	}
@@ -89,11 +107,7 @@ func loadConfig(getenv func(string) string, executable func() (string, error), r
 			Accent:   envOr(getenv, "TMT_COLOR_ACCENT", "38;5;221"),
 			Dim:      envOr(getenv, "TMT_COLOR_DIM", "38;5;246"),
 		},
-	}
-	path := configPath(getenv)
-	fc, err := readFileConfig(path, readFile)
-	if err != nil {
-		return tmt.Config{}, backendConfig{}, err
+		NoMux: !muxEnabled(getenv, fc),
 	}
 	backends := backendConfig{
 		FZFColors:    getenv("TMT_FZF_COLORS"),
