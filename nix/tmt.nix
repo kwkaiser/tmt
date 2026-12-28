@@ -28,7 +28,7 @@ buildGoModule {
   pname = if mainProgram == "tmt" then "tmt" else mainProgram;
   inherit version src;
 
-  vendorHash = "sha256-LNU1+1KvZo8lc9jIXQzuHM491tPFF3XjymUJvRDvLDo=";
+  vendorHash = "sha256-/711S1t6a7nb60ZIEkxBhuSClKBWNIoCyFiNA2uzKa8=";
   proxyVendor = true;
   overrideModAttrs = _: { name = "tmt-go-modules-${depsKey}"; };
 
@@ -48,7 +48,8 @@ buildGoModule {
   nativeBuildInputs = [ installShellFiles ];
 
   postInstall = ''
-    installShellCompletion --zsh completions/_tmt
+    sed 's/tmt/${mainProgram}/g' completions/_tmt > completion.zsh
+    installShellCompletion --cmd ${mainProgram} --zsh completion.zsh
   '' + lib.optionalString (mainProgram != "tmt") ''
     mv $out/bin/tmt $out/bin/${mainProgram}
   '';
