@@ -28,7 +28,7 @@ buildGoModule {
   pname = if mainProgram == "tmt" then "tmt" else mainProgram;
   inherit version src;
 
-  vendorHash = "sha256-/711S1t6a7nb60ZIEkxBhuSClKBWNIoCyFiNA2uzKa8=";
+  vendorHash = "sha256-dw8jc4upPHpZ7GZ+N2/2pPLyBRRMvnATnsOvT+K3XMQ=";
   proxyVendor = true;
   overrideModAttrs = _: { name = "tmt-go-modules-${depsKey}"; };
 
